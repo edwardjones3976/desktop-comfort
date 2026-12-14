@@ -1,16 +1,16 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=4";
+import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=5";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;
 const bounded = (n, max) => Number.isFinite(n) && Math.abs(n) <= max;
 const validAmplifier = n => Number.isInteger(n) && n >= 0 && n <= 400;
-const validFade = n => [0, 15, 30, 60, 90, 120].includes(n);
+const validFade = n => n === "smart" || [0, 15, 30, 60, 90, 120].includes(n);
 function lightingOptions(s) {
   const validSleep = validTime(s.bedtime) && validTime(s.wake) && s.bedtime !== s.wake;
   return {
     peakTime: validTime(s.peakTime) ? s.peakTime : null,
-    fade: s.fade === "smart" || validFade(s.fade) ? s.fade : 60,
+    fade: validFade(s.fade) ? s.fade : 60,
     morningFade: validFade(s.morningFade) ? s.morningFade : 60,
     dayStrength: validStrength(s.dayStrength) ? s.dayStrength : 0,
     sleepEnabled: s.sleepEnabled === true && validSleep && validStrength(s.sleepStrength),
@@ -29,7 +29,7 @@ function scheduleOptions(s) {
 
 export function normalizeComfortSettings(saved) {
   if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
-    return { ...comfortDefaults, fade: "smart" };
+    return { ...comfortDefaults, fade: "smart", morningFade: "smart" };
   }
   return { enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
     amplifier: validAmplifier(saved.amplifier) ? saved.amplifier : Math.max(0, saved.strength - 100),
@@ -93,14 +93,16 @@ export function createComfortController(deps) {
     if (settings.override) return { theme: settings.override,
       strength: settings.override === "dark" ? Math.min(500, settings.strength + (settings.amplifier || 0)) : 0 };
     const schedule = scheduleFor(settings, date);
-    const light = scheduledLight(schedule, schedule.minute + date.getUTCSeconds() / 60,
+    return scheduledLight(schedule, schedule.minute + date.getUTCSeconds() / 60,
       { ...settings, learnedPeak: deps.learnedPeak?.(schedule) });
-    return { theme: light.theme, strength: light.strength };
   };
+  const appliedStatus = ({ theme, phase }) => !theme ? "Off - owned changes released"
+    : (phase || (theme === "light" ? "Day" : "Evening")) + " applied";
   async function snapshot() {
     const settings = await read();
     const warm = deps.warmth();
-    return { ok: !problem, settings, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: target(settings),
+    const { theme, strength } = target(settings);
+    return { ok: !problem, settings, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
       applied: { ...applied, strength: warm.active ? warm.strength : (applied.strength === 0 ? 0 : null) },
       warmthActive: warm.active, status, pendingReason, problem, busy };
   }
@@ -110,7 +112,7 @@ export function createComfortController(deps) {
     const matches = applied.verifiedAt && wanted.theme === applied.theme
       && wanted.strength === (warm.active ? warm.strength : applied.strength)
       && (!wanted.strength || warm.active);
-    if (matches) { pendingReason = null; problem = null; return; }
+    if (matches) { pendingReason = null; problem = null; status = appliedStatus(wanted); return; }
     const telemetry = wanted.theme ? (suppliedTelemetry || await deps.capture()) : null;
     wanted = target(settings);
     // Apply during gameplay too — warmth/theme should stay available while gaming.
@@ -128,13 +130,13 @@ export function createComfortController(deps) {
       applied = { theme: wanted.theme, strength: wanted.strength ? null : 0, verifiedAt: now().toISOString() };
     }
     if (wanted.strength) {
-      const soften = settings.fade === "smart" && !settings.override && warm.active;
+      const soften = (settings.fade === "smart" || settings.morningFade === "smart") && !settings.override && warm.active;
       await deps.setWarmth(wanted.strength, soften ? warm.strength : null);
     }
-    applied = { ...wanted, verifiedAt: now().toISOString() };
+    applied = { theme: wanted.theme, strength: wanted.strength, verifiedAt: now().toISOString() };
     pendingReason = null;
     problem = null;
-    status = !wanted.theme ? "Off - owned changes released" : wanted.theme === "light" ? "Day applied" : "Evening applied";
+    status = appliedStatus(wanted);
     await deps.audit({ level: "action", action: "desktop-comfort.apply", message: status,
       details: { theme: wanted.theme, strength: wanted.strength } });
   }

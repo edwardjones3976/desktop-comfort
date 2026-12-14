@@ -21,7 +21,9 @@ Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases
 
 Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. A lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
 
-**Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise. The filled tracks show scheduled warmth while the slider handles set the limits. Morning fade, bedtime tint and manual presets remain independent. Fresh profiles start with Smart. Existing fixed durations and Instant remain available.
+**Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise. The filled tracks show scheduled warmth while the slider handles set the limits.
+
+**Morning fade → Smart · from peak** eases both bars down to the start of day. The amplifier fades slightly faster. At sunrise (or your chosen day start) it reaches zero and the base reaches Day warmth. Both fades adapt to the selected or learned peak. New profiles start with both set to Smart. Existing fixed durations, Instant, bedtime tint and manual presets remain available.
 
 **Try on screen** temporarily applies the selected tint to the Windows desktop. It leaves your saved schedule and Windows theme alone. Select **Now**, press Escape, switch windows or wait up to 30 seconds to restore the prior tint. At maximum warmth only red remains visible.
 

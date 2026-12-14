@@ -92,32 +92,42 @@ export function warmthAt(s, m, prefs) {
   const limit = Math.max(0, Math.min(prefs.amplifier || 0, 4 * strength, 500 - strength));
   const peak = peakMinute(s, prefs);
   const before = span(start, peak), after = span(peak, end);
-  const canRise = limit > 0 && before > 0 && after > 0;
+  const anchored = before > 0 && after > 0;
   const elapsed = span(start, m);
-  const smart = fade === "smart" && before > 0 && after > 0;
+  const smartEvening = anchored && fade === "smart";
+  const smartMorning = anchored && morningFade === "smart";
   const rise = fade === "smart" ? 60 : fade;
-  const building = smart && elapsed < before;
+  const fall = morningFade === "smart" ? 60 : morningFade;
+  const building = smartEvening && elapsed < before;
+  const atPeak = anchored && Math.floor(m) === peak;
+  const returning = smartMorning && night && elapsed >= before && !atPeak;
+  const split = anchored && (limit > 0 || smartEvening || smartMorning);
   const evening = building ? smartRise(elapsed, before) :
-    envelope(start, end, m, smart ? before : canRise ? Math.min(before, rise) : rise,
-      canRise || smart ? Math.min(after, morningFade) : morningFade);
+    envelope(start, end, m, smartEvening ? before : split ? Math.min(before, rise) : rise,
+      smartMorning ? after : split ? Math.min(after, fall) : fall);
   const base = dayStrength + (strength - dayStrength) * evening;
-  const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, rise, morningFade) : 0;
+  const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, rise, fall) : 0;
   const target = sleep ? base + (sleepStrength - base) * sleep : base;
-  // Retain sub-percent progress in the display. Round to a native filter
-  // level only after the two channels have been combined.
-  const level = building && !sleep && dayStrength < strength
-    ? Math.min(strength - 0.1, Math.round(target * 10) / 10) : Math.round(target);
-  const phase = sleep > 0 ? "Bedtime" : night ? "Evening" : "Day";
-  const ramp = canRise ? envelope(start, end, m, before, after) : 0;
-  // Bedtime is an absolute target. Blend out the extra channel with its fade.
-  // Compare fill fractions, since Evening spans 100 and Amplifier spans 400.
-  // Reserve a completely full amplifier bar for the selected peak minute.
-  const atPeak = canRise && Math.floor(m) === peak;
+  const phase = sleep > 0 ? "Bedtime" : returning ? "Morning" : night ? "Evening" : "Day";
+
+  const taper = returning && !sleep;
+  const level = (building || returning) && !sleep && dayStrength < strength
+    ? Math.max(taper ? dayStrength + 0.1 : dayStrength, Math.min(strength - 0.1, Math.round(target * 10) / 10))
+    : Math.round(target);
+
+  // Multiplying both morning fades drains the amplifier early. Let it trail
+  // the base by up to five points on its own scale instead.
+  const ramp = returning ? 0.8 + 0.2 * evening : anchored ? envelope(start, end, m, before, after) : 0;
   const amount = limit * (atPeak ? 1 : ramp * evening) * (1 - sleep);
-  const extra = Math.max(0, Math.min(Math.round(amount), 500 - level,
-    atPeak ? 4 * level : Math.ceil(4 * level) - 1, atPeak ? limit : limit - 1));
-  return { theme: night ? "dark" : "light", phase, base: level,
-    amplifier: extra, strength: Math.round(level + extra) };
+  // Keep the bars distinct on their 100% and 400% scales until sunrise.
+  const scale = taper ? 10 : 1;
+  const reserve = atPeak ? 0 : 1;
+  const units = Math.max(taper && limit ? 1 : 0, Math.round(amount * scale));
+  const extra = Math.max(0, Math.min(units, (500 - level) * scale,
+    (taper ? Math.round(level * 40) : Math.ceil(level * 4)) - reserve, limit * scale - reserve)) / scale;
+  const combined = Math.round(level + extra);
+  return { theme: night ? "dark" : "light", phase, base: level, amplifier: extra,
+    strength: taper && dayStrength < strength ? Math.min(499, Math.max(dayStrength + 1, combined)) : combined };
 }
 
 export function scheduledLight(s, m, prefs) {

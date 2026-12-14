@@ -1,5 +1,5 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=4";
-import {drawSky} from "./sky.js?v=4";
+import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=5";
+import {drawSky} from "./sky.js?v=5";
 
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,7 @@ const timing=$("comfort-timing"), peak=$("comfort-peak");
 const demo=$("demo-screen");
 let onScreen=false, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
-let state = null, busy = false, uncertain = false, editVersion = 0, dirtySchedule = false;
+let state = null, busy = false, uncertain = false, savedSchedule, dirtySchedule = false;
 let pendingStrength = null, strengthDirty = false, dragging = false, settleTimer, minuteTimer;
 let refreshGeneration = 0;
 const scheduleFields = ["schedule-mode", "zone", "latitude", "longitude", "day-offset", "evening-offset"].map((key) => $("comfort-" + key));
@@ -20,6 +20,8 @@ const [fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength] =
   ["fade","morning-fade","day-strength","sleep-enabled","bedtime","wake","sleep-strength"].map(id=>$("comfort-"+id));
 scheduleFields.push(timing,peak,fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength);
 fade.add(new Option("Smart · until peak", "smart"));
+morningFade.add(new Option("Smart · from peak", "smart"));
+const fadeValue = input => input.value === "smart" ? "smart" : Number(input.value);
 for (const input of [fade,morningFade]) {
   for (const n of [0,15,30,60,90,120]) input.add(new Option(n ? n+" min" : "Instant",n));
 }
@@ -31,10 +33,12 @@ const scheduleDraft = () => ({
   latitude:Number.isFinite(latitude.valueAsNumber) ? latitude.valueAsNumber : null,
   longitude:Number.isFinite(longitude.valueAsNumber) ? longitude.valueAsNumber : null,
   dayOffset:dayOffset.valueAsNumber, eveningOffset:eveningOffset.valueAsNumber,
-  fade:fade.value==="smart" ? "smart" : Number(fade.value), morningFade:Number(morningFade.value), dayStrength:dayStrength.valueAsNumber,
+  fade:fadeValue(fade), morningFade:fadeValue(morningFade), dayStrength:dayStrength.valueAsNumber,
   sleepEnabled:sleepEnabled.checked, bedtime:bedtime.value, wake:wake.value, sleepStrength:sleepStrength.valueAsNumber
 });
+const scheduleInput = () => ({ action: "save", day: day.value, evening: evening.value, schedule: scheduleDraft() });
 const canvas=$("sky");
+const smartFade = p => p.fade === "smart" || p.morningFade === "smart";
 function timeline() {
   if (!state) return;
   const saved = state.schedule;
@@ -55,9 +59,11 @@ function timeline() {
     plot=drawSky(canvas,s,prefs);
     graphKey=key;
   }
-  $("fade-mode").hidden = prefs.fade!=="smart";
-  const marks=[["Day",s.day],["Evening",s.evening]];
-  if((boost || prefs.fade==="smart") && warmth)marks.push(["Peak",peakClock]);
+  $("fade-mode").hidden = !smartFade(prefs);
+  const solar = prefs.scheduleMode === "solar" && !s.fallback;
+  const marks=[[solar && !prefs.dayOffset ? "Sunrise" : "Day",s.day],
+    [solar && !prefs.eveningOffset ? "Sunset" : "Evening",s.evening]];
+  if((boost || smartFade(prefs)) && warmth)marks.push(["Peak",peakClock]);
   if(prefs.sleepEnabled)marks.push(["Bed",prefs.bedtime],["Wake",prefs.wake]);
   if(eventKey!==JSON.stringify(marks)){
     eventKey=JSON.stringify(marks);
@@ -70,7 +76,7 @@ function timeline() {
   }
   $("comfort-solar-times").textContent = !valid ? "Invalid schedule. Showing saved times."
     : s.fallback ? "Solar times unavailable. Using fixed hours."
-    : (boost || prefs.fade==="smart") && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
+    : (boost || smartFade(prefs)) && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
   renderTimelineMinute();
   const nextDay = !isDayAt(saved,saved.minute);
   const tomorrow = clockMinutes(nextDay?saved.day:saved.evening)<=saved.minute;
@@ -134,7 +140,7 @@ function applyPreviewTint(value) {
 }
 
 function renderWarmth(value, extra) {
-  strength.step = scrubbing ? "0.1" : "1";
+  strength.step = amplifier.step = scrubbing ? "0.1" : "1";
   strength.value = Math.min(100, value);
   amplifier.value = extra;
   $("comfort-strength-label").value = value + "%";
@@ -196,6 +202,7 @@ function render(result) {
     scheduleMode.value = s.scheduleMode || "fixed"; zone.value = s.zone || localZone;
     latitude.value = s.latitude ?? ""; longitude.value = s.longitude ?? "";
     dayOffset.value = s.dayOffset ?? 0; eveningOffset.value = s.eveningOffset ?? 0;
+    savedSchedule = JSON.stringify(scheduleInput());
   }
   if (!strengthDirty) { warmth = s.strength; boost = s.amplifier || 0; }
   $("comfort-enabled").checked = s.enabled;
@@ -227,7 +234,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void refresh(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=4";
+import { createComfortController } from "./controller.js?v=5";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -304,7 +311,7 @@ const engine=createComfortController({
 });
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- host.Report(JSON.stringify({timeline:4,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
+ host.Report(JSON.stringify({timeline:5,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
  chrome.webview.postMessage(status);
  return s;
 }
@@ -364,12 +371,14 @@ async function apply(body) {
   if (busy || uncertain) return;
   busy = true;
   refreshGeneration++;
-  const scheduleVersion = editVersion;
   controls();
   $("comfort-feedback").textContent = body.action === "strength" ? "Saving warmth..." : "Applying...";
   try {
     const result = await request(body);
-    if (body.action === "save" && result.saved && scheduleVersion === editVersion) dirtySchedule = false;
+    if (body.action === "save" && result.saved) {
+      savedSchedule = JSON.stringify(body);
+      dirtySchedule = JSON.stringify(scheduleInput()) !== savedSchedule;
+    }
     if (body.action === "strength" && pendingStrength === null && warmth === body.strength && boost === body.amplifier) strengthDirty = false;
     if (!result.ok) {
       pendingStrength = null;
@@ -428,7 +437,9 @@ for (const slider of [strength, amplifier]) {
   slider.addEventListener("blur", () => { if (strengthDirty && !dragging) submitWarmth(); });
 }
 function editSchedule() {
-  dirtySchedule = true; editVersion++; wake.setCustomValidity(""); evening.setCustomValidity(""); controls(); timeline();
+  dirtySchedule = JSON.stringify(scheduleInput()) !== savedSchedule;
+  if (!busy) $("comfort-feedback").textContent = "";
+  wake.setCustomValidity(""); evening.setCustomValidity(""); controls(); timeline();
 }
 for (const input of [day, evening, ...scheduleFields]) input.addEventListener("input", editSchedule);
 function syncPlayback() {
@@ -444,7 +455,7 @@ function syncPlayback() {
     if (due > 0) {
       const peak = peakMinute(timelineSchedule, prefs);
       const ahead = (peak - scrub.valueAsNumber + 1440) % 1440;
-      const hit = (boost || prefs.fade === "smart") && ahead > 0 && ahead <= due;
+      const hit = (boost || smartFade(prefs)) && ahead > 0 && ahead <= due;
       const step = hit ? ahead : due;
       elapsed += step;
       if (elapsed >= 1440) { setPlayback(false,true); return; }
@@ -485,7 +496,7 @@ $("comfort-form").addEventListener("submit", (event) => {
   event.preventDefault();
   wake.setCustomValidity(sleepEnabled.checked && bedtime.value===wake.value ? "Choose different sleep and wake times." : "");
   evening.setCustomValidity(day.value === evening.value ? "Choose different Day and Evening times." : "");
-  if (event.currentTarget.reportValidity()) void apply({ action: "save", day: day.value, evening: evening.value, schedule: scheduleDraft() });
+  if (event.currentTarget.reportValidity()) void apply(scheduleInput());
 });
 $("comfort-enabled").addEventListener("change", () => void apply({ action: $("comfort-enabled").checked ? "enable" : "off" }));
 modes.forEach((input) => input.addEventListener("change", () => { preview(); void apply({ action: input.value }); }));

@@ -362,3 +362,56 @@ test("Smart persists and matches the scheduler, manual mode and a fresh profile"
   assert.equal((await ctl.set({action:"resume"})).applied.strength,target);
   assert.equal((await ctl.set({action:"off"})).applied.strength,0);
 });
+
+test("Smart morning eases both bars from peak to daybreak and preserves the evening", () => {
+  const s = { evening:"17:30", day:"06:30" };
+  const p = { strength:100, amplifier:400, peakTime:"04:30", fade:"smart", morningFade:"smart" };
+  const fixed = { ...p, morningFade:60 };
+  assert.deepEqual(warmthAt(s,90,p),warmthAt(s,90,fixed));
+  let last = warmthAt(s,270,p);
+  assert.equal(last.strength,500);
+  for (let m=271; m<390; m++) {
+    const a = warmthAt(s,m,p);
+    assert.equal(a.phase,"Morning");
+    assert.ok(a.base > 0 && a.base < 100 && a.base <= last.base);
+    assert.ok(a.amplifier > 0 && a.amplifier <= last.amplifier && a.amplifier / 4 < a.base);
+    assert.ok(a.strength > 0 && a.strength < 500 && last.strength - a.strength <= 7 && a.strength <= last.strength);
+    last = a;
+  }
+  assert.deepEqual(warmthAt(s,330,p),{theme:"dark",phase:"Morning",base:50,amplifier:180,strength:230});
+  assert.equal(warmthAt(s,330,fixed).base,100);
+  assert.deepEqual(warmthAt(s,390,p),{theme:"light",phase:"Day",base:0,amplifier:0,strength:0});
+});
+
+test("Smart morning follows a learned peak across midnight and respects day and sleep targets", () => {
+  const s = { evening:"20:15",day:"01:00" };
+  const p = {strength:80,dayStrength:10,learnedPeak:"23:00",morningFade:"smart",fade:30};
+  assert.deepEqual([1380,0,60].map(m=>warmthAt(s,m,p).base),[80,45,10]);
+  assert.equal(warmthAt({...s,day:"03:00"},60,p).base,45);
+  const sleep = {...p,sleepEnabled:true,bedtime:"22:00",wake:"02:00",sleepStrength:125};
+  assert.equal(warmthAt(s,0,sleep).strength,125);
+  const short = {...s,day:"23:10"};
+  assert.deepEqual([1380,1385,1390].map(m=>warmthAt(short,m,p).base),[80,45,10]);
+});
+
+test("Smart morning saves, resumes at the current point and releases warmth at sunrise", async () => {
+  assert.equal(normalizeComfortSettings({}).morningFade,"smart");
+  assert.equal(normalizeComfortSettings({...comfortDefaults,morningFade:0}).morningFade,0);
+  const f=fixture({enabled:true,zone:"UTC",strength:100,amplifier:400,fade:30});
+  let date=new Date("2026-06-11T04:30:00Z");
+  f.deps.now=()=>date;
+  const ctl=createComfortController(f.deps);
+  const saved=await ctl.set({action:"save",day:"06:30",evening:"20:00",
+    schedule:{scheduleMode:"fixed",dayOffset:0,eveningOffset:0,zone:"UTC",morningFade:"smart",peakTime:"04:30"}});
+  assert.equal(saved.saved,true);
+  assert.equal(saved.settings.morningFade,"smart");
+  assert.equal(saved.settings.fade,30);
+  assert.equal(saved.applied.strength,500);
+  date=new Date("2026-06-11T05:30:00Z");
+  await ctl.tick();
+  assert.equal((await ctl.get()).applied.strength,230);
+  assert.equal((await ctl.get()).status,"Morning applied");
+  date=new Date("2026-06-11T06:30:00Z");
+  await ctl.tick();
+  assert.deepEqual(f.calls.slice(-2),[["warmth",0],["theme","light"]]);
+});

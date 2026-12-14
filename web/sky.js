@@ -1,4 +1,4 @@
-import {clockMinutes, warmthAt, peakMinute} from "./comfort-model.js?v=4";
+import {clockMinutes, warmthAt, peakMinute} from "./comfort-model.js?v=5";
 
 export function drawSky(canvas, schedule, prefs) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
