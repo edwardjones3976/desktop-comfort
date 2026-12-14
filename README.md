@@ -19,9 +19,11 @@ Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases
 
 ## Return to Automatic
 
-Choose **Day** or **Evening** to hold that appearance. Under **Return to Automatic**, keep **When I choose** for a manual hold, or select **In 15 minutes**, **In 1 hour**, or **Next change**. The next change uses the saved schedule and time zone. The header shows the active mode and warmth. The chart continues to show the scheduled values.
+Choose **Day** or **Evening**. Open **Return to Automatic** in the window or right-click the tray icon and open the same submenu. Choose **In 15 minutes**, **In 1 hour**, or **Next change**. The last option uses your saved schedule and time zone. **When I choose** keeps the manual setting indefinitely.
 
-A timed hold keeps its original deadline across restarts and schedule edits. At that time the app returns to the current point on the schedule. Pick **Automatic** to return early or **When I choose** to cancel the timer and keep the manual mode. Changing modes or switching off clears the timer. **Pause tint** has its own deadline.
+The header shows your active mode and warmth. The chart continues to show scheduled values. The app tracks the return timer and **Pause tint** separately, even while the window is hidden. A timed hold keeps its original deadline across restarts, schedule edits and clicks on the already selected tray mode.
+
+Select **Automatic** to return early or **When I choose** to cancel the timer and keep the current appearance. Changing modes or switching off clears the timer.
 
 ## Pause tint
 
@@ -66,6 +68,13 @@ The color matrix is an approximation on the app's own scale. Another active scre
 ## Check the schedule
 
 Run `node --test schedule.test.mjs` with Node.js 22 or later. Tests use simulated displays. Microsoft WebView2 is restored from NuGet under its own license.
+
+To check the Windows tray commands and deadlines without changing the display, run these commands from a Developer Command Prompt in the repository.
+
+```bat
+csc /nologo /codepage:65001 /platform:x64 /out:TrayScheduleTest.exe TraySchedule.cs tests\TrayScheduleTest.cs
+TrayScheduleTest.exe
+```
 
 For a native timeout check, use an interactive Windows desktop. From a Developer Command Prompt in the repository, publish to a fresh local test directory and compile the probe beside the executable. The probe uses a separate controller at zero warmth and leaves the running app alone.
 

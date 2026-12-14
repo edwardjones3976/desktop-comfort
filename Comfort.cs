@@ -128,9 +128,7 @@ public class Display {
 class Comfort:Form{
  WebView2 web=new WebView2(); NotifyIcon tray=new NotifyIcon();
  Display display=new Display();Timer timer=new Timer();
- readonly ToolStripMenuItem pauseTint=new ToolStripMenuItem("Pause tint");
- readonly ToolStripMenuItem resumeTint=new ToolStripMenuItem("Resume tint");
- long pauseUntil;
+ readonly TraySchedule schedule;
  bool quitting,ready;
  const string url="https://comfort.local/comfort.html";
  static System.Threading.EventWaitHandle wake;
@@ -168,18 +166,7 @@ class Comfort:Form{
   var menu=tray.ContextMenuStrip.Items;
   menu.Add("Open Desktop Comfort",null,(s,e)=>Open());
   menu.Add(new ToolStripSeparator());
-  pauseTint.Enabled=false;
-  pauseTint.DropDownItems.Add("15 minutes",null,(s,e)=>Run("window.pauseTint(15)"));
-  pauseTint.DropDownItems.Add("1 hour",null,(s,e)=>Run("window.pauseTint(60)"));
-  pauseTint.DropDownItems.Add("Until day start",null,(s,e)=>Run("window.pauseTint('day')"));
-  resumeTint.Available=false;
-  resumeTint.Click+=(s,e)=>Run("window.pauseTint()");
-  menu.Add(pauseTint);
-  menu.Add(resumeTint);
-  menu.Add(new ToolStripSeparator());
-  foreach(string a in new[]{"resume","light","dark","off"}){
-   menu.Add(a=="resume"?"Automatic":a=="light"?"Day":a=="dark"?"Evening":"Turn off",null,(s,e)=>Run("window.choose('"+a+"')")).Name=a;
-  }
+  schedule=new TraySchedule(menu,Run);
   menu.Add(new ToolStripSeparator());
   menu.Add("Quit Desktop Comfort",null,(s,e)=>{quitting=true;Close();});
   tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Open();};
@@ -192,26 +179,21 @@ class Comfort:Form{
   timer.Interval=500;timer.Tick+=(s,e)=>{
    if(display.Previewing() && (display.Expired() || !display.Active()))display.EndDemo();
    if(wake.WaitOne(0))Open();
-   bool expired=pauseUntil>0 && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()>=pauseUntil;
-   if(expired)pauseUntil=0;
+   bool expired=schedule.Due(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
    if(++count%30==0 || expired)Run("window.tick()");
   };timer.Start();
  }
  async void Run(string js){if(ready)try{await web.ExecuteScriptAsync(js);}catch(Exception e){Log(e);}}
- void UpdateTray(string message){
-  // The web view sends the status, active mode, pause deadline and daylight label.
+ async void UpdateTray(string message){
+  if(message=="fade-step"){
+   await System.Threading.Tasks.Task.Delay(32);
+   if(!IsDisposed && !quitting)Run("window.fadeStep?.()");
+   return;
+  }
   string[] fields=message.Split('\n');
   string tip=Text+" • "+fields[0];
   tray.Text=tip.Substring(0,Math.Min(63,tip.Length));
-  if(fields.Length!=4)return;
-  bool paused=long.TryParse(fields[2],out pauseUntil) && pauseUntil>0;
-  resumeTint.Available=paused;
-  pauseTint.Available=!paused;
-  pauseTint.Enabled=fields[1]!="off";
-  pauseTint.DropDownItems[2].Text=fields[3];
-  foreach(ToolStripItem item in tray.ContextMenuStrip.Items){
-   if(item is ToolStripMenuItem mode && mode.Name!="")mode.Checked=mode.Name==fields[1];
-  }
+  schedule.Update(fields);
  }
  async internal void StartWeb(){
   try{

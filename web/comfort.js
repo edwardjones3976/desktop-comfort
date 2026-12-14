@@ -366,9 +366,10 @@ async function changePause(duration) {
   (resumeTint.hidden ? pauseTint : resumeTint).focus({ preventScroll: true });
 }
 resumeTint.onclick = () => void changePause();
+window.setReturnTimer = duration => apply({action:"returnTimer", duration});
 returnTimer.onchange = () => {
   const value = returnTimer.value;
-  void apply({action:"returnTimer", duration: value === "15" || value === "60" ? Number(value) : value});
+  void window.setReturnTimer(value === "15" || value === "60" ? Number(value) : value);
 };
 for (const choice of pauseOptions.querySelectorAll("button")) {
   const value = choice.dataset.duration;
@@ -387,6 +388,22 @@ window.addEventListener("keydown", e => {
   else if (pauseOptions.hidden) setPlayback(false, true);
   else { showPauses(false); pauseTint.focus(); }
 });
+// A hidden WebView can throttle a short timeout to a second. Ask Windows
+// for the next step and keep a fallback if the host is reloading.
+function fadeStep() {
+  return new Promise(resolve => {
+    if (!document.hidden) { setTimeout(resolve,32); return; }
+    const fallback = setTimeout(finish,200);
+    function finish() {
+      clearTimeout(fallback);
+      delete window.fadeStep;
+      resolve();
+    }
+    window.fadeStep = finish;
+    chrome.webview.postMessage("fade-step");
+  });
+}
+
 const engine=createComfortController({
  learnedPeak:s=>historyFor(s).peak,
  read:()=>JSON.parse(host.Read()),
@@ -402,7 +419,7 @@ const engine=createComfortController({
      controls();
      try {
        while (true) {
-         await new Promise(resolve=>setTimeout(resolve,32));
+         await fadeStep();
          const x=(performance.now()-start)/900;
          if (x>=1) break;
          const next=Math.round(previous+(value-previous)*x*x*(3-2*x));
@@ -450,8 +467,10 @@ function report(s){
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
  const mode = enabled ? override || "resume" : "off";
- host.Report(JSON.stringify({timeline:10,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
- chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s)].join("\n"));
+ host.Report(JSON.stringify({timeline:11,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
+ chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
+   overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));
  return s;
 }
 async function request(body){
@@ -461,7 +480,10 @@ async function request(body){
   return report({...await engine.get(),status,problem:"Close the previous controller or sign out to finish the switch.",pendingReason:"handoff"});
  }
  return report(await (body?engine.set(body):engine.get()));}
-window.tick=async()=>{
+// A native deadline and the page timer can fire during the same fade.
+let ticking;
+window.tick = () => ticking ??= tick().finally(() => { ticking = null; });
+async function tick() {
   if(onScreen && host.Previewing())return;
   stopDemo();
   if(!host.Waiting()){
@@ -473,11 +495,12 @@ window.tick=async()=>{
     await engine.tick();
   }
   await refresh();
-};
+}
 window.choose=async action=>{
  stopDemo();
  if(host.Waiting()){await refresh();return;}
  const s=await engine.get();
+ if(s.settings.enabled && s.settings.override===action) return;
  if(action!=="off"&&!s.settings.enabled)await engine.set({action:"enable"});
  await engine.set({action});await refresh();
 };
