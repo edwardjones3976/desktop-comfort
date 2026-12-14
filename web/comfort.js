@@ -46,7 +46,7 @@ const scheduleInput = () => ({ action: "save", day: day.value, evening: evening.
 const canvas=$("sky");
 const smartFade = p => p.fade === "smart" || p.morningFade === "smart";
 function timeline() {
-  if (!state) return;
+  if (!state || store.repair) return;
   const saved = state.schedule;
   const draft = {...scheduleDraft(), day:day.value, evening:evening.value, strength:warmth,amplifier:boost};
   const valid = validZone(draft.zone) && draft.day && draft.evening && draft.day!==draft.evening
@@ -226,6 +226,7 @@ function controls() {
 }
 
 function render(result) {
+  if (store.repair) return;
   state = result;
   const s = result.settings;
   if (!dirtySchedule) {
@@ -283,7 +284,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { appearanceMode, createComfortController } from "./controller.js?v=13";
+import { appearanceMode, createComfortController, createSettingsStore } from "./controller.js?v=14";
 const host=chrome.webview.hostObjects.sync.display;
 function stopDemo(message = "") {
   if (!onScreen) return;
@@ -387,10 +388,100 @@ function fadeStep() {
   });
 }
 
+const store = createSettingsStore(host);
+const repairPanel = $("settings-repair"), restoreBackup = $("repair-apply");
+function showRepair(repair) {
+  const opened = repairPanel.hidden;
+  $("main").hidden = !!repair;
+  repairPanel.hidden = !repair;
+  $("first-backup").hidden = !store.fresh;
+  if (!repair) {
+    if (!opened) $("comfort-enabled").focus();
+    return;
+  }
+  if (opened) {
+    clearTimeout(settleTimer);
+    dragging = strengthDirty = false;
+    pendingStrength = null;
+    if (playing) setPlayback(false, true);
+    $("repair-error").textContent = "";
+    $("repair-title").focus();
+  }
+  const { unavailable, source, settings } = repair;
+  $("repair-why").textContent = unavailable ? "Desktop Comfort can’t open your settings. Check file access and try again." :
+    store.fresh ? "Choose a Desktop Comfort settings file to review." :
+    settings ? "Your saved settings couldn’t be loaded. Review this replacement." :
+    "Choose previous.json from the Desktop Comfort folder or select a saved backup.";
+  $("repair-preview").hidden = !settings;
+  if (settings) {
+    $("repair-source").textContent = source === "session" ? "Last working settings" :
+      source === "defaults" ? "Default settings" : "Selected backup";
+    $("repair-hours").textContent = settings.scheduleMode === "solar" ? "Sunrise and sunset" : settings.day + " – " + settings.evening;
+    $("repair-peak").textContent = [settings.peakTime || "Adaptive", settings.zone].filter(Boolean).join(" · ");
+    $("repair-strength").textContent = settings.strength + "%";
+    $("repair-amp").textContent = "+" + settings.amplifier + "%";
+  }
+  $("repair-note").textContent = !settings ? "" :
+    (store.fresh ? "" : "Saving replaces previous.json with the damaged file. ") +
+    "Desktop Comfort will stay off until you turn it on.";
+  $("repair-choose").hidden = !!unavailable;
+  $("repair-defaults").hidden = !!unavailable || !!settings || store.fresh;
+  $("repair-retry").textContent = store.fresh && !unavailable ? "Cancel" : "Check again";
+  restoreBackup.hidden = !settings;
+  restoreBackup.textContent = source === "defaults" ? "Save defaults" : "Restore settings";
+  restoreBackup.disabled = host.Waiting();
+}
+
+const fileInput = $("repair-file");
+$("first-backup").onclick = () => {
+  store.begin();
+  showRepair(store.repair);
+  fileInput.click();
+};
+$("repair-choose").onclick = () => fileInput.click();
+fileInput.onchange = async () => {
+  const file = fileInput.files[0], pending = store.repair;
+  fileInput.value = "";
+  if (!file || !pending) return;
+  try {
+    if (file.size > 65536) throw new Error();
+    const text = await file.text();
+    if (store.repair !== pending) return;
+    store.select(text);
+    $("repair-error").textContent = "";
+    showRepair(store.repair);
+    restoreBackup.focus();
+  } catch {
+    $("repair-error").textContent = "Choose a valid Desktop Comfort settings file.";
+  }
+};
+$("repair-defaults").onclick = () => {
+  store.select();
+  $("repair-error").textContent = "";
+  showRepair(store.repair);
+};
+$("repair-retry").onclick = () => {
+  store.cancel();
+  $("repair-error").textContent = "";
+  void window.tick();
+};
+restoreBackup.onclick = async () => {
+  if (busy || ticking || !store.repair?.settings || host.Waiting()) return;
+  restoreBackup.disabled = true;
+  try {
+    store.recover();
+  } catch {
+    $("repair-error").textContent = "Couldn’t restore settings. Check for file changes or low disk space, then check again.";
+    restoreBackup.disabled = false;
+    return;
+  }
+  await window.tick();
+};
+
 const engine=createComfortController({
  learnedPeak:s=>historyFor(s).peak,
- read:()=>JSON.parse(host.Read()),
- write:s=>host.Save(JSON.stringify(s,null,2)),
+ read:store.read,
+ write:store.write,
  capture:()=>({foreground:{pid:host.Active()?1:0}}),
  warmth:()=>{const strength=host.Warmth();return {active:strength>0,strength}},
  async setWarmth(value, previous) {
@@ -447,12 +538,14 @@ function displayStatus({settings, schedule, applied, status, problem, pendingRea
 }
 
 function report(s){
+ showRepair(store.repair);
+ if (store.repair) s = { ...s, status:"Check saved settings", problem:s.problem || "Open Desktop Comfort to recover your schedule." };
  const {preset,status,problem,warmthActive,applied,requested}=s;
  const {overrideUntil, pauseUntil} = s.settings;
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
- const mode = appearanceMode(s.settings);
- host.Report(JSON.stringify({timeline:13,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ const mode = store.repair ? "repair" : appearanceMode(s.settings);
+ host.Report(JSON.stringify({timeline:14,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
    overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));
@@ -473,7 +566,7 @@ async function tick() {
   stopDemo();
   if(!host.Waiting()){
     const settings=state?.settings;
-    if(settings?.enabled && !settings.override && settings.amplifier && !settings.peakTime &&
+    if(!store.repair && settings?.enabled && !settings.override && settings.amplifier && !settings.peakTime &&
        !scrubbing && !busy && !dirtySchedule){
       historyFor(scheduleFor(settings), () => host.RecentlyActive());
     }
@@ -508,6 +601,7 @@ async function refresh() {
 
 let applying, interruptFade = false;
 function apply(body) {
+  if (store.repair) return;
   // Tray commands can arrive while Windows is still easing back to Automatic.
   const pending = applying || ticking;
   if (pending) {

@@ -5,11 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=12">
-  <script src="/comfort.js?v=14" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=13">
+  <script src="/comfort.js?v=15" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
+    <section id="settings-repair" aria-labelledby="repair-title" hidden>
+      <img src="sunset.png" alt="" width="52" height="52">
+      <h1 id="repair-title" tabindex="-1">Recover your schedule</h1>
+      <p id="repair-why"></p>
+      <div id="repair-preview" hidden>
+        <strong id="repair-source">Previous settings</strong>
+        <dl>
+          <div><dt>Schedule</dt><dd id="repair-hours"></dd></div>
+          <div><dt>Peak timing</dt><dd id="repair-peak"></dd></div>
+          <div><dt>Evening strength</dt><dd id="repair-strength"></dd></div>
+          <div><dt>Amplifier</dt><dd id="repair-amp"></dd></div>
+        </dl>
+      </div>
+      <p id="repair-note"></p>
+      <div class="comfort-save-row">
+        <button type="button" id="repair-choose">Choose backup</button>
+        <button type="button" id="repair-defaults">Use defaults</button>
+        <button type="button" id="repair-apply" aria-describedby="repair-note" hidden>Restore backup</button>
+        <button type="button" id="repair-retry">Check again</button>
+        <input type="file" id="repair-file" accept=".json,application/json" hidden>
+      </div>
+      <p id="repair-error" role="alert"></p>
+    </section>
     <main id="main">
   <header class="comfort-header">
     <img src="sunset.png" width="44" height="44" alt="">
@@ -169,7 +192,7 @@
             </div>
           </div>
           <div class="comfort-times"><label for="comfort-day"><span id="comfort-day-label">Day starts</span><input id="comfort-day" type="time" required disabled></label><label for="comfort-evening"><span id="comfort-evening-label">Evening starts</span><input id="comfort-evening" type="time" required disabled></label></div>
-          <div class="comfort-save-row"><button type="submit" id="comfort-save" disabled>Save schedule</button><button type="button" id="discard-schedule" hidden>Discard edits</button><span id="schedule-state" class="comfort-caption" role="status">No unsaved changes</span></div>
+          <div class="comfort-save-row"><button type="submit" id="comfort-save" disabled>Save schedule</button><button type="button" id="first-backup" hidden>Open backup</button><button type="button" id="discard-schedule" hidden>Discard edits</button><span id="schedule-state" class="comfort-caption" role="status">No unsaved changes</span></div>
         </form>
       </section>
       <section class="comfort-recovery" id="comfort-recovery" aria-labelledby="recovery-title" hidden>

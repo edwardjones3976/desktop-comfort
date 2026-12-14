@@ -65,6 +65,14 @@ Under **Schedule**, open **Night history** to review the times behind the peak. 
 
 **Pause learning** stops new activity checks and keeps eligible nights in the calculation. **Clear history → Clear and pause** removes the records on this PC and leaves learning paused across restarts. Choose **Resume learning** to start again. Personal peak ignores activity and lets you clear existing history without switching to Adaptive. Previously recorded times cannot be reconstructed.
 
+## Recover a schedule
+
+If settings become unreadable, Desktop Comfort stops applying the schedule. Tray commands cannot save over an invalid profile. **Check again** retries access without writing a file. If you still have the app open, the last working settings from this session may already be available to review.
+
+Use **Choose backup** to select a valid Desktop Comfort JSON file. The previous save is normally named `previous.json` beside the executable. On a fresh installation, use **Open backup** under Schedule. If no usable backup is available, **Use defaults** lets you review a fresh profile.
+
+Check the timing and levels, then choose **Restore settings** or **Save defaults**. The app stays off and drops manual holds and pause timers. Switch it on when ready. Saving uses normal backup rotation. If `settings.json` exists, it replaces `previous.json` even when damaged. Keep a separate copy of any file you want to retain before restoring. A fresh install and an empty `{}` file look identical to the Windows host at startup.
+
 ## Update and privacy
 
 Quit from the tray before publishing a newer build to the same directory. Keep the installation local to this computer. The app stores settings, prior settings, WebView data and diagnostics beside the executable. The build supplies none of those files. Solar times are computed locally. The location button uses the browser's location permission.

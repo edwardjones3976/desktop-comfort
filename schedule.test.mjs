@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 
-import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController } from "./web/controller.js";
+import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController, createSettingsStore } from "./web/controller.js";
 import { advancePreview, nextDayStart, nextChange, nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
 
 test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
@@ -181,6 +181,96 @@ test("an interrupted fade never confirms or logs a target the screen did not rea
     assert.equal(off.applied.theme,null);
     assert.equal(off.pendingReason,null);
   }
+});
+
+test("a fresh start supports cancel, and a lost file offers the last working session", () => {
+  let file = "{}";
+  const store = createSettingsStore({Read:()=>file, Save:value=>{file=value;}});
+  assert.equal(store.read(),null);
+  assert.ok(store.fresh);
+  store.begin();
+  assert.throws(()=>store.select("{}"));
+  store.select(JSON.stringify({...comfortDefaults,strength:250}));
+  assert.deepEqual([store.repair.settings.strength,store.repair.settings.amplifier],[100,150]);
+  store.cancel();
+  assert.equal(store.repair,null);
+  store.write(comfortDefaults);
+  assert.equal(store.read().enabled,false);
+  file = "{}";
+  assert.equal(store.read(),null);
+  assert.equal(store.repair.source,"session");
+  assert.equal(store.repair.settings.enabled,false);
+  store.recover();
+  assert.equal(store.read().strength,85);
+});
+
+test("recovery is explicit, restores personal settings while off and never applies previous timers", async () => {
+  const defaults = {strength:100, amplifier:400};
+  const backup = JSON.stringify({...comfortDefaults, enabled:true, strength:100, amplifier:400, warmthDefaults:defaults,
+    zone:"America/Los_Angeles", scheduleMode:"solar", latitude:34, longitude:-118, peakTime:"04:45",
+    fade:"smart", morningFade:"smart", override:"dark", overrideUntil:Date.now()+600000, pauseUntil:Date.now()+900000});
+  let file = "{", restores = 0;
+  const store = createSettingsStore({Read:()=>file, Save:s=>{file=s; restores++;}});
+  const f = fixture();
+  const app = createComfortController({...f.deps, read:store.read, write:store.write});
+  await app.tick();
+  assert.throws(()=>store.recover());
+  store.select(backup);
+  assert.equal(store.repair.source,"file");
+  assert.equal((await app.set({action:"choose",mode:"dark"})).ok,false);
+  assert.equal(file,"{");
+  assert.equal(restores,0);
+  store.recover();
+  assert.throws(()=>store.recover());
+  assert.equal(restores,1);
+  const restored = store.read();
+  assert.equal(restored.enabled,false);
+  assert.equal(restored.override,null);
+  assert.equal(restored.overrideUntil,undefined);
+  assert.equal(restored.pauseUntil,undefined);
+  assert.deepEqual(restored.warmthDefaults,defaults);
+  assert.deepEqual([restored.amplifier,restored.peakTime,restored.latitude,restored.morningFade],[400,"04:45",34,"smart"]);
+  await app.tick();
+  assert.deepEqual(f.calls,[]);
+});
+
+test("invalid settings and backups never become a normal save", () => {
+  const good = {...comfortDefaults,enabled:true};
+  for (const raw of ["","{","[]","{ }","null", ...[
+    {strength:501}, {day:good.evening}, {amplifier:401}, {zone:"Bad/Zone"}, {override:"invalid"},
+    {warmthDefaults:{strength:-1,amplifier:0}}, {scheduleMode:"solar"}, {fade:"smrt"}, {enabled:"yes"}
+  ].map(bad=>JSON.stringify({...good,...bad}))]) {
+    let restored;
+    let file = raw;
+    const store = createSettingsStore({Read:()=>file, Save:s=>{file=s;restored=JSON.parse(s);}});
+    assert.equal(store.read(),null,raw);
+    assert.throws(()=>store.select(raw));
+    assert.equal(store.repair.settings,undefined);
+    assert.throws(()=>store.write(good));
+    store.select();
+    store.recover();
+    assert.equal(restored.enabled,false);
+    assert.equal(restored.strength,comfortDefaults.strength);
+  }
+});
+
+test("access failure is distinct from corruption and failed recovery remains retryable", () => {
+  let locked = true, file = "{";
+  const store = createSettingsStore({
+    Read:()=>{if(locked)throw new Error("locked");return file;},
+    Save:()=>{throw new Error("no space");}
+  });
+  assert.equal(store.read(),null);
+  assert.equal(store.repair.unavailable,true);
+  assert.throws(()=>store.recover(),/Check/);
+  locked = false;
+  store.read();
+  store.select(JSON.stringify(comfortDefaults));
+  assert.throws(()=>store.recover(),/no space/);
+  file = JSON.stringify({...comfortDefaults,strength:37});
+  assert.throws(()=>store.recover(),/changed/);
+  assert.equal(store.read().strength,37);
+  assert.equal(store.repair,null);
 });
 
 test("Day stays neutral while an Evening strength is saved", async () => {

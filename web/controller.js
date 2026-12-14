@@ -36,8 +36,13 @@ function scheduleOptions(s) {
     eveningOffset: Number.isInteger(s.eveningOffset) && bounded(s.eveningOffset, 120) ? s.eveningOffset : 0 };
 }
 
+function validProfile(saved) {
+  return saved && validTime(saved.day) && validTime(saved.evening) &&
+    saved.day !== saved.evening && validStrength(saved.strength);
+}
+
 export function normalizeComfortSettings(saved, now = new Date()) {
-  if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
+  if (!validProfile(saved)) {
     return { ...comfortDefaults, ...factoryWarmth, ...smartFades };
   }
   const override = manualMode(saved, now);
@@ -121,6 +126,78 @@ export function comfortSettingsForAction(previous, body, now = new Date()) {
       ? nextDayStart(active, now) : now.getTime() + body.duration * 60000 };
   }
   return { ...active, override: body.action === "resume" ? null : body.action };
+}
+
+// A malformed file must never become a fresh profile on the next tray click.
+function storedSettings(text) {
+  let value;
+  try { value = JSON.parse(text); } catch { return null; }
+  if (!validProfile(value)) return null;
+  if (value.override != null && !["light","dark"].includes(value.override)) return null;
+  const normalized = normalizeComfortSettings(value);
+  for (const key of Object.keys(normalized)) {
+    // Legacy totals are split on read. Timers and their overrides may have expired.
+    if (["strength","override","overrideUntil","pauseUntil","warmthDefaults"].includes(key)) continue;
+    if (Object.hasOwn(value, key) && normalized[key] !== value[key]) return null;
+  }
+  if (value.warmthDefaults != null && !normalized.warmthDefaults) return null;
+  return normalized;
+}
+
+export function createSettingsStore(host) {
+  let repair = null, observed, lastGood;
+  const off = profile => comfortSettingsForAction(profile, {action:"off"});
+  function save(settings) {
+    if (host.Read() !== observed) throw new Error("Settings changed. Check again.");
+    host.Save(JSON.stringify(settings,null,2));
+  }
+  return {
+    get repair() { return repair; },
+    get fresh() { return observed === "{}" && !lastGood; },
+    read() {
+      let raw;
+      try { raw = host.Read(); }
+      catch {
+        repair = { unavailable:true };
+        return null;
+      }
+      // The Windows host returns "{}" when no preferences exist yet.
+      if (raw === observed && repair && !repair.unavailable) return null;
+      observed = raw;
+      const saved = storedSettings(raw);
+      if (saved || (raw === "{}" && !lastGood)) {
+        lastGood = saved;
+        repair = null;
+        return saved;
+      }
+      repair = lastGood ? { source:"session", settings:off(lastGood) } : {};
+      return null;
+    },
+    write(settings) {
+      if (repair) throw new Error("Check your saved settings first.");
+      save(settings);
+    },
+    select(text) {
+      if (repair?.unavailable || (!repair && !this.fresh)) throw new Error("Check your saved settings first.");
+      const profile = text === undefined ? normalizeComfortSettings(null) : storedSettings(text);
+      if (!profile) throw new Error("Choose a valid Desktop Comfort settings file.");
+      repair = {source:text === undefined ? "defaults" : "file", settings:off(profile)};
+    },
+    begin() { if (this.fresh && !repair) repair = {}; },
+    cancel() {
+      if (this.fresh) repair = null;
+    },
+    recover() {
+      if (!repair?.settings) throw new Error("Check your saved settings first.");
+      save(repair.settings);
+      const restored = storedSettings(host.Read());
+      if (!restored || JSON.stringify(restored) !== JSON.stringify(normalizeComfortSettings(repair.settings))) {
+        throw new Error("Couldn’t verify the saved file.");
+      }
+      lastGood = restored;
+      repair = null;
+    }
+  };
 }
 
 export function createComfortController(deps) {
