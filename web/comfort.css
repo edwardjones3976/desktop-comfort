@@ -140,7 +140,11 @@
 }
 .sky-top,.sky-top>div,.transport,#events {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .sky-top {justify-content:space-between;margin:0 0 12px}
-.sky-top label {color:#d3cee8;font-size:14px}
+.preview-date {display:flex;align-items:center;background:#ffffff0a;border:1px solid #ffffff26;border-radius:10px}
+.comfort-page .sky-top .preview-date button {min-height:34px;width:34px;padding:0;border:0;font:22px/1 "Segoe UI",sans-serif;background:transparent}
+#clock-view {text-align:center;min-width:76px;padding:0 4px;font-size:14px;color:#f6f4ff}
+#clock-context {font-size:14px;color:#d3cee8}
+#clock-context:empty {display:none}
 .comfort-page .sky-top output {font-weight:650;font-size:24px;letter-spacing:-.5px}
 #strength-view {color:#ffc797;font-size:15px;font-weight:600}
 .plot {height:192px;position:relative;isolation:isolate}

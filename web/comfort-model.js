@@ -1,16 +1,8 @@
 export function nextComfortChange(settings, now = new Date()) {
   if (!settings.enabled) return "Schedule saved. Turn on to follow it.";
   if (settings.override) return "Paused until you choose Automatic.";
-  const changes = [["Day", settings.day], ["Evening", settings.evening]].map(([name, time]) => {
-    const [hour, minute] = time.split(":").map(Number);
-    const date = new Date(now);
-    date.setHours(hour, minute, 0, 0);
-    if (date <= now) date.setDate(date.getDate() + 1);
-    return { name, date };
-  }).sort((a, b) => a.date - b.date);
-  const next = changes[0];
-  const tomorrow = next.date.toDateString() !== now.toDateString();
-  return next.name + (tomorrow ? " tomorrow at " : " at ") + next.date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const next = nextChange(scheduleFor(settings, now));
+  return next.name + (next.tomorrow ? " tomorrow at " : " at ") + next.time;
 }
 export const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const clockMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
@@ -25,16 +17,46 @@ export function validZone(zone) {
 function zoneClock(zone) {
   return new Intl.DateTimeFormat("en", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" });
 }
-function zonedParts(now, zone, clock = zoneClock(zone)) {
+function zonedParts(now, clock) {
   return Object.fromEntries(clock.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
 }
-export function scheduleFor(settings, now = new Date()) {
-  const zone = settings.zone || localZone;
-  const p = zonedParts(now, zone);
-  const result = { date: Date.UTC(p.year, p.month - 1, p.day) / 86400000, day: settings.day, evening: settings.evening, zone, minute: p.hour * 60 + p.minute, fallback: false };
+// Project adjacent sunsets and sunrises onto one real-time axis. A DST change
+// can happen on either side of midnight, including in the middle of a fade.
+function clockChange(date, clock) {
+  const base = date * 1440;
+  function offset(minute) {
+    const p = zonedParts(minute * 60000, clock);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 60000 - minute;
+  }
+  let low = base - 2880, high = base + 4320;
+  const before = offset(low), after = offset(high);
+  if (before === after) return null;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (offset(mid) === before) low = mid;
+    else high = mid;
+  }
+  return { from: high + before - base, to: high + after - base, instant: high * 60000 };
+}
+
+export function scheduleFor(settings, now = new Date(), previewDate = null) {
+  const zone = settings.zone || localZone, clock = zoneClock(zone);
+  const p = zonedParts(now, clock);
+  const date = previewDate ?? Date.UTC(p.year, p.month - 1, p.day) / 86400000;
+  const today = dayTimes(settings, date, clock);
+  const yesterday = dayTimes(settings, date - 1, clock);
+  const tomorrow = dayTimes(settings, date + 1, clock);
+  const change = clockChange(date, clock);
+  return { date, zone, minute: p.hour * 60 + p.minute, ...today, previousEvening: yesterday.evening,
+    nextDay: tomorrow.day, nextEvening: tomorrow.evening, change,
+    secondHour: !!change && change.to < change.from && +now >= change.instant };
+}
+function dayTimes(settings, serial, clock) {
+  const result = { day: settings.day, evening: settings.evening, fallback: false };
   if (settings.scheduleMode !== "solar") return result;
-  const date = Date.UTC(p.year, p.month - 1, p.day);
-  const g = 2 * Math.PI / 365 * (date - Date.UTC(p.year, 0, 1)) / 86400000;
+  const date = serial * 86400000;
+  const year = new Date(date).getUTCFullYear();
+  const g = 2 * Math.PI / 365 * (date - Date.UTC(year, 0, 1)) / 86400000;
   const eq = 229.18 * (.000075 + .001868*Math.cos(g) - .032077*Math.sin(g) - .014615*Math.cos(2*g) - .040849*Math.sin(2*g));
   const dec = .006918 - .399912*Math.cos(g) + .070257*Math.sin(g) - .006758*Math.cos(2*g) + .000907*Math.sin(2*g) - .002697*Math.cos(3*g) + .00148*Math.sin(3*g);
   const rad = Math.PI / 180, lat = settings.latitude * rad;
@@ -42,55 +64,95 @@ export function scheduleFor(settings, now = new Date()) {
   if (!Number.isFinite(cosine) || Math.abs(cosine) >= 1) return { ...result, fallback: true };
   const noon = 720 - 4 * settings.longitude - eq, delta = Math.acos(cosine) / rad * 4;
   const eventClock = (utcMinutes, offset) => {
-    const e = zonedParts(new Date(date + Math.round(utcMinutes + (offset || 0)) * 60000), zone);
+    const e = zonedParts(new Date(date + Math.round(utcMinutes + (offset || 0)) * 60000), clock);
     return minuteClock(e.hour * 60 + e.minute);
   };
   const day = eventClock(noon - delta, settings.dayOffset), evening = eventClock(noon + delta, settings.eveningOffset);
   return day === evening ? { ...result, fallback: true } : { ...result, day, evening };
 }
-// Resolve once when the user pauses. Walk real minutes so a missing wall time
-// ends at the first valid minute and a repeated hour never extends the pause.
+// Missing times resolve to the next valid minute. A scheduled time in a
+// repeated hour occurs once, while the live clock can visit that hour twice.
+function elapsedMinute(s, minute, live = false) {
+  const c = s.change;
+  if (!c) return minute;
+  if (minute >= c.from) return c.from + Math.max(0, minute - c.to);
+  if (live && s.secondHour && minute >= c.to) return minute + c.from - c.to;
+  return minute;
+}
+function wallMinute(s, elapsed) {
+  const c = s.change;
+  return c && elapsed >= c.from ? elapsed + c.to - c.from : elapsed;
+}
+function nextBoundary(s, name) {
+  const now = elapsedMinute(s, s.minute, true);
+  const today = elapsedMinute(s, clockMinutes(s[name]));
+  const tomorrow = name === "day" ? s.nextDay : s.nextEvening;
+  return today > now ? today : elapsedMinute(s, 1440 + clockMinutes(tomorrow));
+}
+export function nextChange(s) {
+  const day = nextBoundary(s, "day"), evening = nextBoundary(s, "evening");
+  const minute = wallMinute(s, Math.min(day, evening));
+  return { name: day < evening ? "Day" : "Evening", tomorrow: minute >= 1440, time: minuteClock(minute) };
+}
 export function nextDayStart(settings, now) {
-  let schedule = scheduleFor(settings, now);
-  const date = schedule.date + Number(schedule.minute >= clockMinutes(schedule.day));
-  const clock = zoneClock(schedule.zone);
-  const first = Math.floor(now.getTime() / 60000) + 1;
-  for (let minute = first; minute < first + 27 * 60; minute++) {
-    const instant = minute * 60000;
-    const p = zonedParts(instant, schedule.zone, clock);
-    if (Date.UTC(p.year, p.month - 1, p.day) / 86400000 < date) continue;
-    if (schedule.date !== date) schedule = scheduleFor(settings, new Date(instant));
-    if (p.hour * 60 + p.minute >= clockMinutes(schedule.day)) return instant;
-  }
-  throw new Error("Day start unavailable. Choose a shorter pause.");
+  const s = scheduleFor(settings, now);
+  const remaining = nextBoundary(s, "day") - elapsedMinute(s, s.minute, true);
+  return (Math.floor(+now / 60000) + remaining) * 60000;
 }
 
-export function isDayAt({ day, evening }, minute) {
-  const start = clockMinutes(day), end = clockMinutes(evening);
-  return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+export function isDayAt(s, minute) {
+  const start = elapsedMinute(s, clockMinutes(s.day)), end = elapsedMinute(s, clockMinutes(s.evening));
+  const t = elapsedMinute(s, minute, true);
+  return s.day < s.evening ? t >= start && t < end : t >= start || t < end;
 }
-
 
 // The theme changes at the boundary. Color travels between targets inside
 // each interval. Compress both fades proportionally on very short nights.
 const span = (a, b) => (b - a + 1440) % 1440;
 function envelope(start, end, t, rise, fall) {
-  const length = span(start, end), elapsed = span(start, t);
-  if (!length || elapsed >= length) return 0;
+  const length = end - start, elapsed = t - start;
+  if (elapsed < 0 || elapsed >= length) return 0;
   const scale = Math.min(1, length / (rise + fall || 1));
   const x = Math.min(rise ? elapsed / (rise * scale) : 1,
     fall ? (length - elapsed) / (fall * scale) : 1, 1);
   return x * x * (3 - 2 * x);
 }
 
-// Keep the peak within this night's usable interval. Early/late peaks compress
-// the nearest fade so the two channels meet the requested time without a step.
-export function peakMinute(s, prefs) {
-  const start = clockMinutes(s.evening), length = span(start, clockMinutes(s.day));
+function windowFor(s, time, start, end, overnight = false) {
+  if (start > end) {
+    if (time < elapsedMinute(s, end)) {
+      start = (overnight && s.previousEvening ? clockMinutes(s.previousEvening) : start) - 1440;
+    } else {
+      end = (overnight && s.nextDay ? clockMinutes(s.nextDay) : end) + 1440;
+    }
+  }
+  return { wallStart: start, start: elapsedMinute(s, start), end: elapsedMinute(s, end) };
+}
+function nightFor(s, time, prefs) {
+  const { wallStart, start, end } = windowFor(s, time, clockMinutes(s.evening), clockMinutes(s.day), true);
   const desired = prefs.peakTime || prefs.learnedPeak || (prefs.sleepEnabled && prefs.bedtime);
-  const offset = desired && span(start, clockMinutes(desired));
-  const midpoint = Math.round(length / 2);
-  return (start + (offset > 0 && offset < length ? offset : midpoint)) % 1440;
+  const chosen = desired && elapsedMinute(s, wallStart + span(wallStart, clockMinutes(desired)));
+  const peak = desired && chosen > start && chosen < end ? chosen : start + Math.round((end - start) / 2);
+  return { start, end, peak };
+}
+export function peakMinute(s, prefs) {
+  // The marker belongs to the chart's date, even when tonight's peak is tomorrow.
+  const peak = wallMinute(s, nightFor(s, elapsedMinute(s, 0), prefs).peak);
+  if (peak >= 0 && peak < 1440) return peak;
+  return wallMinute(s, nightFor(s, elapsedMinute(s, clockMinutes(s.evening)), prefs).peak) % 1440;
+}
+
+// Stop at midnight so the next frame can use the new date's solar times.
+export function advancePreview(s, minute, due, prefs) {
+  const from = elapsedMinute(s, minute, true);
+  const peak = nightFor(s, from, prefs).peak;
+  const showPeak = prefs.amplifier || prefs.fade === "smart" || prefs.morningFade === "smart";
+  const end = Math.min(from + due, elapsedMinute(s, 1440));
+  const hit = !!showPeak && peak > from && peak <= end;
+  const to = hit ? peak : end;
+  const c = s.change;
+  return { minute: wallMinute(s, to), step: to - from, hit,
+    secondHour: !!c && c.to < c.from && to >= c.from };
 }
 
 // Keep a gentle response around dusk even on a long winter night. The first
@@ -104,28 +166,29 @@ function smartRise(elapsed, duration) {
 }
 
 export function warmthAt(s, m, prefs) {
+  const time = elapsedMinute(s, m, true);
   const night = !isDayAt(s, m);
   const { strength, dayStrength = 0, fade = 60, morningFade = 60,
     sleepEnabled, bedtime, wake, sleepStrength } = prefs;
-  const start = clockMinutes(s.evening), end = clockMinutes(s.day);
+  const { start, end, peak } = nightFor(s, time, prefs);
   const limit = Math.max(0, Math.min(prefs.amplifier || 0, 4 * strength, 500 - strength));
-  const peak = peakMinute(s, prefs);
-  const before = span(start, peak), after = span(peak, end);
+  const before = peak - start, after = end - peak;
   const anchored = before > 0 && after > 0;
-  const elapsed = span(start, m);
+  const elapsed = time - start;
   const smartEvening = anchored && fade === "smart";
   const smartMorning = anchored && morningFade === "smart";
   const rise = fade === "smart" ? 60 : fade;
   const fall = morningFade === "smart" ? 60 : morningFade;
-  const building = smartEvening && elapsed < before;
-  const atPeak = anchored && Math.floor(m) === peak;
+  const building = night && smartEvening && elapsed < before;
+  const atPeak = night && anchored && Math.floor(time) === peak;
   const returning = smartMorning && night && elapsed >= before && !atPeak;
   const split = anchored && (limit > 0 || smartEvening || smartMorning);
   const evening = building ? smartRise(elapsed, before) :
-    envelope(start, end, m, smartEvening ? before : split ? Math.min(before, rise) : rise,
+    envelope(start, end, time, smartEvening ? before : split ? Math.min(before, rise) : rise,
       smartMorning ? after : split ? Math.min(after, fall) : fall);
   const base = dayStrength + (strength - dayStrength) * evening;
-  const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, rise, fall) : 0;
+  const rest = sleepEnabled && windowFor(s, time, clockMinutes(bedtime), clockMinutes(wake));
+  const sleep = rest ? envelope(rest.start, rest.end, time, rise, fall) : 0;
   const target = sleep ? base + (sleepStrength - base) * sleep : base;
   const phase = sleep > 0 ? "Bedtime" : returning ? "Morning" : night ? "Evening" : "Day";
 
@@ -136,7 +199,7 @@ export function warmthAt(s, m, prefs) {
 
   // Multiplying both morning fades drains the amplifier early. Let it trail
   // the base by up to five points on its own scale instead.
-  const ramp = returning ? 0.8 + 0.2 * evening : anchored ? envelope(start, end, m, before, after) : 0;
+  const ramp = returning ? 0.8 + 0.2 * evening : anchored ? envelope(start, end, time, before, after) : 0;
   const amount = limit * (atPeak ? 1 : ramp * evening) * (1 - sleep);
   // Keep the bars distinct on their 100% and 400% scales until sunrise.
   const scale = taper ? 10 : 1;
@@ -157,19 +220,22 @@ export function scheduledLight(s, m, prefs) {
 // One quarter-hour bucket per night, scoped to this timezone. A night belongs
 // to the date it started even if its last activity was after midnight.
 export function nightHistory(s, saved, active = false) {
-  const start = clockMinutes(s.evening), end = clockMinutes(s.day);
-  const night = s.date - Number(s.minute < start);
+  const dark = !isDayAt(s, s.minute);
+  const previous = s.minute < clockMinutes(s.evening);
+  const overnight = dark && s.evening > s.day;
+  const start = clockMinutes(overnight && previous && s.previousEvening || s.evening);
+  const end = clockMinutes(overnight && !previous && s.nextDay || s.day);
+  const night = s.date - Number(previous);
   const rows = (saved?.zone === s.zone && Array.isArray(saved.rows) ? saved.rows : [])
     .filter(row => Array.isArray(row) && Number.isInteger(row[0]) &&
       row[0] > s.date - 15 && row[0] <= s.date && Number.isInteger(row[1]) &&
       row[1] >= 0 && row[1] < 1440);
-  const dark = !isDayAt(s, s.minute);
   if (dark && active) {
     const bucket = Math.floor(s.minute / 15) * 15;
     const minute = span(start,bucket) < span(start,end) ? bucket : start;
-    const previous = rows.find(row => row[0] === night);
-    if (!previous) rows.push([night, minute]);
-    else if (span(start, minute) > span(start, previous[1])) previous[1] = minute;
+    const record = rows.find(row => row[0] === night);
+    if (!record) rows.push([night, minute]);
+    else if (span(start, minute) > span(start, record[1])) record[1] = minute;
   }
   const history = { zone: s.zone, rows: rows.slice(-14) };
   const offsets = history.rows.filter(([date]) => date < (dark ? night : night + 1))

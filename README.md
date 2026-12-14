@@ -39,6 +39,8 @@ Choose **Resume tint** to return early. Automatic uses the current point on the 
 
 Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. In Automatic, a lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
 
+Use the arrows beside **Today** to check another date at the same time. **Now** returns to the live schedule. Playback follows the selected time zone across midnight, skips missing minutes in spring and labels both passes through a repeated hour. Solar fades use the sunset and sunrise of the same night. A peak inside a skipped hour moves to the first valid minute. A repeated peak occurs only on the first pass.
+
 **Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise.
 
 **Morning fade → Smart · from peak** eases both bars down to the start of day. The amplifier fades slightly faster. At sunrise (or your chosen day start) it reaches zero and the base reaches Day warmth. Both fades adapt to the selected or learned peak. New profiles start with both set to Smart. Existing fixed durations, Instant, bedtime tint and manual presets remain available.

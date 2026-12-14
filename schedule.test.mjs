@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 
 import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController } from "./web/controller.js";
-import { nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
+import { advancePreview, nextDayStart, nextChange, nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
 
 test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
   const schedule = { day: "08:00", evening: "20:00" };
@@ -581,4 +581,73 @@ test("A pause ending during a fade catches the next level without waiting for an
   assert.equal(requested.strength, 50);
   assert.equal(applied.strength, 50);
   assert.equal(pendingReason, null);
+});
+
+const pacific = { ...comfortDefaults, enabled: true, strength: 100, amplifier: 400,
+  zone: "America/Los_Angeles", scheduleMode: "solar", latitude: 34.05, longitude: -118.24,
+  peakTime: "04:45", fade: "smart", morningFade: "smart" };
+
+test("one solar night stays continuous across midnight and both clock changes", () => {
+  for (const utc of ["2026-03-08T08:00Z", "2026-03-08T10:00Z", "2026-11-01T07:00Z", "2026-11-01T09:00Z"]) {
+    const time = Date.parse(utc);
+    const before = scheduleFor(pacific, new Date(time - 1000));
+    const after = scheduleFor(pacific, new Date(time));
+    const a = warmthAt(before, before.minute + 59/60, pacific);
+    const b = warmthAt(after, after.minute, pacific);
+    assert.ok(Math.abs(a.strength - b.strength) <= 1, utc);
+    assert.equal(nextChange(before).time, after.day);
+    assert.equal(nextChange(before).tomorrow, after.minute === 0);
+    assert.equal(nextDayStart(pacific, new Date(time-1000)), nextDayStart(pacific, new Date(time)));
+    if (after.minute === 0) assert.deepEqual(warmthAt(before, 1440, pacific), b);
+  }
+});
+
+test("playback skips missing minutes, repeats the fall hour and reaches the same peak and sunrise", () => {
+  for (const [utc, expected, repeat] of [["2026-03-08T09:59Z", 180, false], ["2026-11-01T08:59Z", 60, true]]) {
+    const s = scheduleFor(pacific, new Date(utc));
+    const next = advancePreview(s, s.minute, 1, pacific);
+    assert.equal(next.minute, expected);
+    assert.equal(next.secondHour, repeat);
+    const live = scheduleFor(pacific, new Date(Date.parse(utc) + 60000));
+    const preview = { ...s, secondHour: next.secondHour };
+    assert.deepEqual(warmthAt(preview, next.minute, pacific), warmthAt(live, live.minute, pacific));
+    const peak = advancePreview(preview, next.minute, 400, pacific);
+    assert.equal(peak.hit, true);
+    assert.equal(peak.minute, 285);
+    assert.equal(warmthAt(preview, peak.minute, pacific).strength, 500);
+    assert.equal(warmthAt(preview, clockMinutes(preview.day), pacific).strength, 0);
+  }
+});
+
+test("a fixed boundary inside a clock change fires once, at the first valid minute", () => {
+  const spring = { ...pacific, scheduleMode: "fixed", day: "02:30" };
+  const fall = { ...spring, day: "01:30" };
+  const skipped = scheduleFor(spring, new Date("2026-03-08T09:55Z"));
+  assert.deepEqual(nextChange(skipped), { name: "Day", time: "03:00", tomorrow: false });
+  const repeated = scheduleFor(fall, new Date("2026-11-01T09:10Z"));
+  assert.equal(scheduledLight(repeated, repeated.minute, fall).theme, "light");
+  assert.deepEqual(nextChange(repeated), { name: "Evening", time: "20:00", tomorrow: false });
+});
+
+test("date previews use the same solar events as that date without moving the live clock", () => {
+  const now = new Date("2026-03-08T07:59Z");
+  const today = scheduleFor(pacific, now);
+  const tomorrow = scheduleFor(pacific, now, today.date + 1);
+  const live = scheduleFor(pacific, new Date("2026-03-08T08:00Z"));
+  assert.equal(tomorrow.day, live.day);
+  assert.equal(tomorrow.evening, live.evening);
+  assert.equal(tomorrow.previousEvening, today.evening);
+  assert.equal(advancePreview(today, 1439, 5, pacific).minute, 1440);
+  assert.equal(today.minute, 1439);
+  assert.equal(peakMinute(tomorrow, { ...pacific, peakTime: "02:30" }), 180);
+});
+
+test("a personal peak in a repeated hour occurs once and the morning continues", () => {
+  const prefs = { ...pacific, peakTime: "01:30" };
+  const first = scheduleFor(prefs, new Date("2026-11-01T08:30Z"));
+  const second = scheduleFor(prefs, new Date("2026-11-01T09:30Z"));
+  assert.equal(warmthAt(first, first.minute, prefs).strength, 500);
+  assert.ok(warmthAt(second, second.minute, prefs).strength < 500);
+  assert.equal(warmthAt(second, second.minute, prefs).phase, "Morning");
+  assert.equal(advancePreview(second, 89, 5, prefs).hit, false);
 });

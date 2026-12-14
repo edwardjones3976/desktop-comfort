@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=9">
-  <script src="/comfort.js?v=9" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=10">
+  <script src="/comfort.js?v=10" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -27,8 +27,15 @@
   </header>
   <section class="comfort-timeline" aria-label="24-hour lighting">
     <div class="sky-top">
-      <div><label for="comfort-scrub" id="clock-view">Today</label>
-        <output id="comfort-scrub-label" for="comfort-scrub" aria-live="off"></output></div>
+      <div>
+        <div class="preview-date" role="group" aria-label="Preview date">
+          <button id="previous-day" type="button" aria-label="Previous day" title="Previous day" disabled>‹</button>
+          <label for="comfort-scrub" id="clock-view" aria-live="polite">Today</label>
+          <button id="next-day" type="button" aria-label="Next day" title="Next day" disabled>›</button>
+        </div>
+        <output id="comfort-scrub-label" for="comfort-scrub" aria-live="off"></output>
+        <span id="clock-context"></span>
+      </div>
       <div id="strength-view"></div>
     </div>
     <div class="plot">

@@ -1,6 +1,6 @@
-import {clockMinutes, warmthAt, peakMinute} from "./comfort-model.js?v=6";
+import {clockMinutes, warmthAt, peakMinute} from "./comfort-model.js?v=10";
 
-export function drawSky(canvas, schedule, prefs) {
+export function drawSky(canvas, schedule, prefs, showNow = true) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   const ratio = window.devicePixelRatio || 1;
@@ -61,13 +61,15 @@ export function drawSky(canvas, schedule, prefs) {
     c.lineTo(w,h);c.closePath();
     c.fillStyle=["#40335c85","#322851cd","#191831"][layer];c.fill();
   }
-  for(const fraction of [.25,.5,.75,schedule.minute/1440]){
-    c.fillStyle=fraction===schedule.minute/1440?"#ffffff88":"#ffffff24";
+  const markers = [.25,.5,.75];
+  if (showNow) markers.push(schedule.minute/1440);
+  for(const fraction of markers){
+    c.fillStyle=showNow && fraction===schedule.minute/1440?"#ffffff88":"#ffffff24";
     c.fillRect(Math.floor(w*fraction),0,1,h);
   }
   const max=Math.max(100,prefs.strength + Math.min(4*prefs.strength,prefs.amplifier||0),prefs.dayStrength,prefs.sleepEnabled?prefs.sleepStrength:0);
   const height = v => h-9-56*v/max;
-  const points = Array.from({length:1441},(_,m)=>warmthAt(schedule,m%1440,prefs));
+  const points = Array.from({length:1441},(_,m)=>warmthAt(schedule,m,prefs));
   function trace(key,color,fill){
     c.beginPath();
     points.forEach((point,m)=>c.lineTo(m/1440*w,height(point[key])));

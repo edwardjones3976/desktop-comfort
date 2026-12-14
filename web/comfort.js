@@ -1,5 +1,5 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=8";
-import {drawSky} from "./sky.js?v=6";
+import { clockMinutes, advancePreview, nextChange, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=10";
+import {drawSky} from "./sky.js?v=10";
 
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,7 @@ for (const input of [fade,morningFade]) {
 }
 let scrubbing=false, locating=false, playing=false, playbackFrame, elapsed=0;
 let timelineSchedule, prefs, plot, graphKey, eventKey;
+let todayDate, previewDate=null, secondHour=false;
 const scheduleDraft = () => ({
   peakTime: timing.value==="custom" ? peak.value : null,
   scheduleMode:scheduleMode.value, zone:zone.value.trim(),
@@ -49,16 +50,32 @@ function timeline() {
     && scheduleFields.every(f=>f.disabled || f.validity.valid)
     && (!draft.sleepEnabled || draft.bedtime!==draft.wake);
   prefs = valid ? draft : {...state.settings,strength:warmth,amplifier:boost};
-  const s = timelineSchedule = valid ? scheduleFor(draft) : saved;
-  const learned = historyFor(s);
+  const today = valid ? scheduleFor(draft) : saved;
+  todayDate = today.date;
+  const s = timelineSchedule = previewDate === null || previewDate === todayDate
+    ? {...today} : scheduleFor(prefs, new Date(), previewDate);
+  if (scrubbing) {
+    s.secondHour = secondHour;
+    const jump = s.change;
+    if (jump && scrub.valueAsNumber >= jump.from && scrub.valueAsNumber < jump.to) {
+      scrub.value = jump.to % 1440;
+    }
+  }
+  const learned = historyFor(today);
+  const date = new Date(s.date * 86400000);
+  const offset = s.date - todayDate;
+  const label = offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : offset === -1 ? "Yesterday"
+    : date.toLocaleDateString(undefined, { timeZone:"UTC", month:"short", day:"numeric" });
+  if ($("clock-view").textContent !== label) $("clock-view").textContent = label;
+  $("clock-view").title = date.toLocaleDateString(undefined, {timeZone:"UTC", dateStyle:"full"});
   prefs.learnedPeak = learned.peak;
   const peakClock = minuteClock(peakMinute(s,prefs));
   $("learning-state").textContent = learned.peak ? "Typical peak "+peakClock :
     "Local activity · "+Math.min(learned.count,3)+" of 3 nights";
   $("reset-learning").hidden = !learned.history.rows.length;
-  const key = JSON.stringify([s.day,s.evening,s.minute,canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio,prefs]);
+  const key = JSON.stringify([s,todayDate,canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio,prefs]);
   if(key!==graphKey || !plot){
-    plot=drawSky(canvas,s,prefs);
+    plot=drawSky(canvas,s,prefs,s.date===todayDate);
     graphKey=key;
   }
   const held = state.settings.override === "dark";
@@ -80,19 +97,17 @@ function timeline() {
     $("events").replaceChildren(...marks.map(([name,time])=>{
       const b=document.createElement("button");
       b.type="button"; b.textContent=name+" "+time;
-      b.onclick=()=>{scrub.value=clockMinutes(time);seek();};
+      b.onclick=()=>{scrub.value=clockMinutes(time);seek(false);};
       return b;
     }));
   }
   $("comfort-solar-times").textContent = !valid ? "Invalid schedule. Showing saved times."
     : s.fallback ? "Solar times unavailable. Using fixed hours."
-    : (boost || smartFade(prefs)) && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
+    : (boost || smartFade(prefs)) && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak adjusted to "+peakClock+"." : "";
   renderTimelineMinute();
-  const nextDay = !isDayAt(saved,saved.minute);
-  const tomorrow = clockMinutes(nextDay?saved.day:saved.evening)<=saved.minute;
-  const following = tomorrow ? scheduleFor(state.settings,new Date(Date.now()+(2160-saved.minute)*60000)) : saved;
+  const next = nextChange(saved);
   $("comfort-next").textContent=!state.settings.enabled ? "Off" : state.settings.override ? "Manual" :
-    (nextDay?"Light":"Dark")+(tomorrow?" tomorrow at ":" at ")+(nextDay?following.day:following.evening);
+    (next.name==="Day"?"Light":"Dark")+(next.tomorrow?" tomorrow at ":" at ")+next.time;
 }
 new ResizeObserver(()=>timeline()).observe(canvas);
 
@@ -103,10 +118,14 @@ function renderTimelineMinute() {
   const offset=scrubbing ? 0 : new Date().getUTCSeconds()/60;
   point=warmthAt(timelineSchedule,minute+offset,prefs);
   const previewing=scrubbing || dirtySchedule;
-  $("clock-view").textContent=previewing ? "Schedule preview" : state.settings.override || state.settings.pauseUntil ? "Automatic schedule" : "Today";
+  const label = previewing ? "Preview" : state.settings.override || state.settings.pauseUntil ? "Automatic schedule" : "";
+  const change = timelineSchedule.change;
+  const repeated = change && minute >= change.to && minute < change.from;
+  const context = repeated ? (timelineSchedule.secondHour ? "Second hour" : "First hour") : label;
+  $("clock-context").textContent = context;
   $("comfort-scrub-label").value=clock;
   $("strength-view").textContent=point.phase+" · Warmth "+point.strength;
-  scrub.setAttribute("aria-valuetext",clock+" "+$("strength-view").textContent);
+  scrub.setAttribute("aria-valuetext",[$("clock-view").textContent,clock,context,$("strength-view").textContent].filter(Boolean).join(" "));
   $("needle").style.left=(minute/1440*100)+"%";
   if(plot) {
     $("needle").firstElementChild.style.top=plot.height(point.strength)+"px";
@@ -198,7 +217,7 @@ function controls() {
   // Warmth stays editable during its own operation; later values replace the pending value.
   strength.disabled = !state || uncertain || Boolean(state.busy) || onScreen;
   amplifier.disabled = strength.disabled;
-  autoplay.disabled = !state;
+  autoplay.disabled = $("previous-day").disabled = $("next-day").disabled = !state;
   $("schedule-state").textContent = dirtySchedule ? "Unsaved changes" : "";
 }
 
@@ -249,7 +268,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=8";
+import { createComfortController } from "./controller.js?v=10";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -398,7 +417,7 @@ function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
  const {enabled, override, pauseUntil} = s.settings;
  const mode = enabled ? override || "resume" : "off";
- host.Report(JSON.stringify({timeline:8,preset,status,problem,warmthActive,applied,requested,mode,pauseUntil,at:new Date()}));
+ host.Report(JSON.stringify({timeline:9,preset,status,problem,warmthActive,applied,requested,mode,pauseUntil,at:new Date()}));
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s)].join("\n"));
  return s;
 }
@@ -547,15 +566,15 @@ function syncPlayback() {
     if (!playing || document.hidden) return;
     const due = Math.floor((now - last) * minutesPerMs);
     if (due > 0) {
-      const peak = peakMinute(timelineSchedule, prefs);
-      const ahead = (peak - scrub.valueAsNumber + 1440) % 1440;
-      const hit = (boost || smartFade(prefs)) && ahead > 0 && ahead <= due;
-      const step = hit ? ahead : due;
-      elapsed += step;
+      const next = advancePreview(timelineSchedule, scrub.valueAsNumber, due, prefs);
+      elapsed += next.minute - scrub.valueAsNumber;
       if (elapsed >= 1440) { setPlayback(false,true); return; }
-      last = hit ? now + 600 : last + step / minutesPerMs;
-      scrub.value = (scrub.valueAsNumber + step) % 1440;
-      renderTimelineMinute();
+      last = next.hit ? now + 600 : last + next.step / minutesPerMs;
+      scrub.value = next.minute % 1440;
+      if (next.minute >= 1440) previewDate++;
+      secondHour = next.secondHour;
+      if (previewDate !== timelineSchedule.date || secondHour !== timelineSchedule.secondHour) timeline();
+      else renderTimelineMinute();
     }
     playbackFrame = requestAnimationFrame(frame);
   }
@@ -563,13 +582,28 @@ function syncPlayback() {
 }
 function setPlayback(enabled,now=false) {
   playing=enabled;
-  if(now){stopDemo();elapsed=0;}
+  if(now){stopDemo();elapsed=0;previewDate=null;}
+  else if (previewDate === null) {
+    previewDate=timelineSchedule.date;
+    secondHour=timelineSchedule.secondHour;
+  }
   autoplay.textContent=enabled?"Ⅱ Pause":elapsed?"▶ Resume":"▶ Play day";
   autoplay.setAttribute("aria-pressed",String(enabled));
   scrubbing=!now;
   controls();preview();syncPlayback();
 }
-function seek(){elapsed=0;setPlayback(false);}
+function seek(repeated = timelineSchedule.secondHour) {
+  previewDate ??= timelineSchedule.date;
+  secondHour = repeated;
+  elapsed = 0;
+  setPlayback(false);
+}
+for (const [id, step] of [["previous-day",-1], ["next-day",1]]) {
+  $(id).onclick = () => {
+    previewDate = timelineSchedule.date + step;
+    seek(false);
+  };
+}
 useWarmth.onclick = () => {
   setPlayback(false, true);
   void apply({ action: state.settings.override === "dark" ? "resume" : "dark" });
@@ -579,7 +613,13 @@ restoreWarmth.onclick = () => {
   void apply({ action: state.canUndo ? "undoDefaults" : "defaults" });
 };
 autoplay.addEventListener("click",()=>setPlayback(!playing));
-scrub.addEventListener("input",seek);
+scrub.addEventListener("input", () => {
+  const jump = timelineSchedule.change;
+  // Keep the left arrow usable when the clock skips forward.
+  if (jump && jump.from < jump.to && scrub.valueAsNumber === jump.to - 1 &&
+      $("comfort-scrub-label").value === minuteClock(jump.to)) scrub.value = Math.max(0, jump.from - 1);
+  seek();
+});
 $("comfort-now").addEventListener("click",()=>setPlayback(false,true));
 $("comfort-locate").addEventListener("click", () => {
   const status = $("comfort-location-status");
