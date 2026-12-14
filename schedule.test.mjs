@@ -372,6 +372,62 @@ test("adaptive timing uses completed nights, respects the date and ignores one l
   assert.deepEqual(nightHistory(next,{rows:["bad"]}).history.rows,[]);
 });
 
+test("last activity advances in storage across midnight without changing the saved snapshot", () => {
+  const s = {zone:"UTC", day:"07:00", evening:"18:00", date:10};
+  const saved = nightHistory({...s, minute:1262}, null, true).history;
+  Object.freeze(saved.rows[0]);
+  const later = nightHistory({...s, minute:1419}, saved, true);
+  assert.deepEqual(saved.rows, [[10,1260]]);
+  assert.deepEqual(later.history.rows, [[10,1410]]);
+  const past = {...s, date:11, minute:87};
+  const next = nightHistory(past, later.history, true);
+  assert.deepEqual(next.history.rows, [[10,75]]);
+  assert.equal(next.count, 0);
+  for (const minute of [25,75,89])
+    assert.deepEqual(nightHistory({...past, minute}, next.history, true).history, next.history);
+  assert.deepEqual(nightHistory({...past, minute:420}, next.history, true).completed, [[10,75]]);
+});
+
+test("paused history still informs the peak, and clearing stays empty while paused", () => {
+  const s = {zone:"UTC", day:"07:00", evening:"18:00", date:10, minute:1280};
+  const saved = {zone:"UTC", rows:[[7,1365],[8,90],[9,75]], paused:true};
+  const paused = nightHistory(s, saved, true);
+  assert.deepEqual(paused.history, saved);
+  assert.equal(paused.peak,"01:15");
+  const empty = {...saved, rows:[]};
+  assert.deepEqual(nightHistory(s, empty, true).history, empty);
+  assert.equal(nightHistory({...s,zone:"Europe/Paris"}, saved, true).history.paused,true);
+  const resumed = nightHistory(s, {...saved, paused:false}, true);
+  assert.equal(resumed.history.rows.length,4);
+  assert.deepEqual(resumed.completed,saved.rows);
+});
+
+test("one vote per night, never from a future or expired date", () => {
+  const s = {zone:"UTC",day:"07:00",evening:"18:00",date:20,minute:68};
+  const rows = [[4,15],[5,0],[6,45],[7,60],[7,90],[8,105],[19,15],[20,15],null,[9,-1],[10,1440]];
+  const result = nightHistory(s, {zone:s.zone, rows});
+  assert.deepEqual(result.completed, [[6,45],[7,90],[8,105]]);
+  assert.equal(result.peak,"01:30");
+  const full = Array.from({length:20}, (_,i)=>[i,15]);
+  const last = nightHistory(s, {zone:s.zone,rows:full},true);
+  assert.equal(last.history.rows.length, 14);
+  assert.equal(last.count,13);
+  assert.equal(nightHistory({...s,minute:420},last.history).count,14);
+});
+
+test("night shifts count only after day starts and ignore repeated clock hours", () => {
+  const s = {zone:"UTC",day:"15:00",evening:"04:00",date:20,minute:485};
+  const current = nightHistory(s, null, true);
+  assert.deepEqual(current.history.rows,[[20,480]]);
+  assert.equal(current.count,0);
+  assert.equal(nightHistory({...s,minute:900},current.history).count,1);
+  const p = {zone:"America/Los_Angeles",day:"07:00",evening:"19:00"};
+  const first = scheduleFor(p,new Date("2026-11-01T08:48Z"));
+  const second = scheduleFor(p,new Date("2026-11-01T09:05Z"));
+  const saved = nightHistory(first,null,true).history;
+  assert.deepEqual(nightHistory(second,saved,true).history,saved);
+});
+
 test("legacy totals split without a jump to maximum at dusk", async () => {
   const s={...comfortDefaults,enabled:true,strength:500,zone:"UTC"};
   const old=normalizeComfortSettings(s);

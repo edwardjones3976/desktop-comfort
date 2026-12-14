@@ -246,25 +246,36 @@ export function nightHistory(s, saved, active = false) {
   const start = clockMinutes(overnight && previous && s.previousEvening || s.evening);
   const end = clockMinutes(overnight && !previous && s.nextDay || s.day);
   const night = s.date - Number(previous);
-  const rows = (saved?.zone === s.zone && Array.isArray(saved.rows) ? saved.rows : [])
-    .filter(row => Array.isArray(row) && Number.isInteger(row[0]) &&
-      row[0] > s.date - 15 && row[0] <= s.date && Number.isInteger(row[1]) &&
-      row[1] >= 0 && row[1] < 1440);
-  if (dark && active) {
-    const bucket = Math.floor(s.minute / 15) * 15;
-    const minute = span(start,bucket) < span(start,end) ? bucket : start;
-    const record = rows.find(row => row[0] === night);
-    if (!record) rows.push([night, minute]);
-    else if (span(start, minute) > span(start, record[1])) record[1] = minute;
+  const records = new Map();
+  if (saved?.zone === s.zone && Array.isArray(saved.rows)) {
+    for (const row of saved.rows) {
+      if (!Array.isArray(row)) continue;
+      const [date, minute] = row;
+      if (Number.isInteger(date) && date > night - 14 && date <= night &&
+          Number.isInteger(minute) && minute >= 0 && minute < 1440) records.set(date, minute);
+    }
   }
-  const history = { zone: s.zone, rows: rows.slice(-14) };
-  const offsets = history.rows.filter(([date]) => date < (dark ? night : night + 1))
-    .map(([, minute]) => span(start, minute))
-    .filter(n => n > 0 && n < span(start, end))
-    .sort((a,b) => a-b);
-  if (offsets.length < 3) return {history, count:offsets.length, peak:null};
+  const paused = saved?.paused === true;
+  const length = span(start, end);
+  if (dark && active && !paused) {
+    const bucket = Math.floor(s.minute / 15) * 15;
+    const minute = span(start, bucket) < length ? bucket : start;
+    const last = span(start, records.get(night));
+    if (!records.has(night) || last >= length || span(start, minute) > last) records.set(night, minute);
+  }
+  // New pairs keep the stored snapshot intact for the write comparison.
+  const rows = [...records].sort(([a], [b]) => a - b);
+  const history = { zone: s.zone, rows, ...(paused && { paused }) };
+  const completed = rows.filter(([date, minute]) => {
+    const offset = span(start, minute);
+    return (!dark || date < night) && offset > 0 && offset < length;
+  });
+  const result = { history, completed, count: completed.length, peak: null,
+    tonight: dark ? records.get(night) : undefined };
+  if (completed.length < 3) return result;
+  const offsets = completed.map(([, minute]) => span(start, minute)).sort((a, b) => a - b);
   const middle = Math.floor(offsets.length / 2);
   const median = (offsets[middle] + offsets[Math.floor((offsets.length - 1) / 2)]) / 2;
-  return { history, count: offsets.length,
-    peak: minuteClock(start + median) };
+  result.peak = minuteClock(start + median);
+  return result;
 }

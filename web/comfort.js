@@ -1,5 +1,6 @@
-import { clockMinutes, advancePreview, nextChange, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=11";
-import {drawSky} from "./sky.js?v=11";
+import { clockMinutes, advancePreview, nextChange, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute } from "./comfort-model.js?v=12";
+import { historyFor, displayLearning } from "./learning.js?v=1";
+import {drawSky} from "./sky.js?v=12";
 
 
 const $ = (id) => document.getElementById(id);
@@ -72,9 +73,7 @@ function timeline() {
   $("clock-view").title = date.toLocaleDateString(undefined, {timeZone:"UTC", dateStyle:"full"});
   prefs.learnedPeak = learned.peak;
   const peakClock = minuteClock(peakMinute(s,prefs));
-  $("learning-state").textContent = learned.peak ? "Typical peak "+peakClock :
-    "Local activity · "+Math.min(learned.count,3)+" of 3 nights";
-  $("reset-learning").hidden = !learned.history.rows.length;
+  displayLearning(learned, state.settings, peakClock, dirtySchedule);
   const key = JSON.stringify([s,todayDate,canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio,prefs]);
   if(key!==graphKey || !plot){
     plot=drawSky(canvas,s,prefs,s.date===todayDate);
@@ -203,7 +202,6 @@ function controls() {
   peak.disabled=!state || timing.value!=="custom";
   peak.required=!peak.disabled;
   $("peak-field").hidden=timing.value!=="custom";
-  $("learning-info").hidden=timing.value==="custom";
   demo.disabled = onScreen !== demo && (blocked || adjusting || !!onScreen);
   $("bed-fields").hidden=!sleepEnabled.checked;
   for (const field of [bedtime,wake,sleepStrength]){
@@ -285,23 +283,8 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { appearanceMode, createComfortController } from "./controller.js?v=12";
+import { appearanceMode, createComfortController } from "./controller.js?v=13";
 const host=chrome.webview.hostObjects.sync.display;
-const historyKey="comfort-night-hours-v1";
-function historyFor(schedule, active=false) {
-  let saved;
-  try{ saved=JSON.parse(localStorage.getItem(historyKey)); }catch{}
-  const result=nightHistory(schedule,saved,active);
-  if(active && JSON.stringify(result.history)!==JSON.stringify(saved)) {
-    try{localStorage.setItem(historyKey,JSON.stringify(result.history));}
-    catch{$("learning-state").textContent="Local history unavailable";}
-  }
-  return result;
-}
-$("reset-learning").onclick=()=>{
-  localStorage.removeItem(historyKey);
-  void window.tick();
-};
 function stopDemo(message = "") {
   if (!onScreen) return;
   clearTimeout(demoTimer);
@@ -469,7 +452,7 @@ function report(s){
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
  const mode = appearanceMode(s.settings);
- host.Report(JSON.stringify({timeline:12,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ host.Report(JSON.stringify({timeline:13,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
    overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));
@@ -491,8 +474,8 @@ async function tick() {
   if(!host.Waiting()){
     const settings=state?.settings;
     if(settings?.enabled && !settings.override && settings.amplifier && !settings.peakTime &&
-       !scrubbing && !busy && !dirtySchedule && host.RecentlyActive()){
-      historyFor(scheduleFor(settings),true);
+       !scrubbing && !busy && !dirtySchedule){
+      historyFor(scheduleFor(settings), () => host.RecentlyActive());
     }
     await engine.tick();
   }

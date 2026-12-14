@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=11">
-  <script src="/comfort.js?v=13" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=12">
+  <script src="/comfort.js?v=14" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -130,9 +130,31 @@
             <label id="peak-field">Peak time<input type="time" id="comfort-peak"></label>
             <div id="learning-info">
               <span class="comfort-caption" id="learning-state"></span>
-              <button type="button" id="reset-learning">Reset history</button>
+              <button type="button" id="show-learning" aria-controls="learning-panel" aria-expanded="false">Night history</button>
             </div>
           </div>
+          <section id="learning-panel" aria-label="Night history" hidden>
+            <div class="learning-row">
+              <strong id="learning-peak"></strong>
+              <span id="learning-count" class="comfort-caption"></span>
+            </div>
+            <p class="comfort-caption">Last active quarter-hour by evening date · This PC only</p>
+            <ul id="learning-nights" aria-label="Nights used for the peak"></ul>
+            <p class="comfort-caption" id="learning-current"></p>
+            <p class="comfort-caption" id="learning-reason"></p>
+            <div class="learning-row" id="learning-actions">
+              <button type="button" id="pause-learning">Pause learning</button>
+              <button type="button" id="reset-learning">Clear history</button>
+            </div>
+            <div id="learning-confirm" hidden>
+              <p id="clear-warning">Clear all nights on this PC? Learning will pause until you resume it.</p>
+              <div class="learning-row">
+                <button type="button" id="cancel-clear">Cancel</button>
+                <button type="button" id="clear-learning" aria-describedby="clear-warning">Clear and pause</button>
+              </div>
+            </div>
+            <p id="learning-notice" role="status" class="comfort-caption"></p>
+          </section>
           <div class="comfort-times rhythm">
             <label>Evening fade<select id="comfort-fade"></select></label>
             <label>Morning fade<select id="comfort-morning-fade"></select></label>

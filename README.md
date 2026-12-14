@@ -59,7 +59,11 @@ Use the arrows beside **Today** to check another date at the same time. **Now** 
 
 Choose **Adaptive** or **Personal peak** under Schedule, then save. A personal peak uses the selected time zone. A time outside the night falls back to the night midpoint. Check the preview after changing hours or location.
 
-With Automatic enabled, a nonzero amplifier and Adaptive timing, the app checks for recent input during the night. It stores one last-active quarter-hour per night locally for up to 14 nights. It does not store keystrokes, window names or a detailed activity log. After three completed nights, the median last-active time sets the peak. Until then, the app uses bedtime if set, or the midpoint of the night. **Reset history** clears the local observations. Other devices learn independently.
+With Automatic enabled, a nonzero amplifier and Adaptive timing, the app checks for recent input during the night. It stores one last-active quarter-hour per night locally for up to 14 nights. It does not store keystrokes, window names or a detailed activity log. After three completed nights, the median last-active time sets the peak. Until then, the app uses bedtime if set, or the midpoint of the night. Other devices learn independently.
+
+Under **Schedule**, open **Night history** to review the times behind the peak. Each date is the evening the night began. Activity after midnight updates that same night until day starts. The current night appears separately and does not affect its own peak.
+
+**Pause learning** stops new activity checks and keeps eligible nights in the calculation. **Clear history → Clear and pause** removes the records on this PC and leaves learning paused across restarts. Choose **Resume learning** to start again. Personal peak ignores activity and lets you clear existing history without switching to Adaptive. Previously recorded times cannot be reconstructed.
 
 ## Update and privacy
 
