@@ -87,10 +87,10 @@
 .schedule-files{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
 .comfort-page .schedule-files button{border-radius:9px;font-size:14px;padding:6px 11px;min-height:36px}
 #file-status:empty{display:none}
-#transfer{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px #0005;padding:clamp(14px,3vw,24px);width:min(96vw,580px);max-height:94vh;overflow:auto}
-#transfer::backdrop{background:#08051c99}
+dialog{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px #0005;padding:clamp(14px,3vw,24px);width:min(96vw,580px);max-height:94vh;overflow:auto}
+dialog::backdrop{background:#08051c99}
 .transfer-head{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
-#transfer h2{font-size:21px;letter-spacing:-.025em}
+dialog h2{font-size:21px;letter-spacing:-.025em}
 #transfer p{margin:0}
 #transfer table{border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums;width:100%;font-size:14px;margin:18px 0;overflow-wrap:anywhere;table-layout:fixed}
 #transfer td,#transfer th{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -99,10 +99,10 @@
 #transfer .changed{background:var(--selected);font-weight:600}
 #transfer label{display:flex;gap:9px;align-items:center;margin-bottom:10px;cursor:pointer}
 #transfer input{width:18px;height:18px;margin:0}
-#transfer .comfort-save-row{justify-content:flex-end;gap:10px}
-#transfer button{border-radius:10px}
-#transfer #confirm-transfer{background:#5732a6;border-color:transparent;color:white;font-weight:600}
-#transfer #confirm-transfer:hover{background:#6744b4}
+dialog .comfort-save-row{justify-content:flex-end;gap:10px}
+dialog button{border-radius:10px}
+#jump #jump-go,#transfer #confirm-transfer{background:#5732a6;border-color:transparent;color:white;font-weight:600}
+#jump #jump-go:hover,#transfer #confirm-transfer:hover{background:#6744b4}
 @media(max-width:450px){#transfer table{font-size:13px}#transfer td,#transfer th{padding:6px 4px}#transfer button{padding:6px 10px}}
 #settings-repair {margin:clamp(18px,8vh,96px) auto;max-width:540px;padding:clamp(18px,4vw,34px);background:var(--surface);border:1px solid var(--line);border-radius:18px}
 #settings-repair h1 {margin-top:12px}
@@ -174,7 +174,16 @@
 .sky-top {justify-content:space-between;margin:0 0 12px}
 .preview-date {display:flex;align-items:center;background:#ffffff0a;border:1px solid #ffffff26;border-radius:10px}
 .comfort-page .sky-top .preview-date button {min-height:34px;width:34px;padding:0;border:0;font:22px/1 "Segoe UI",sans-serif;background:transparent}
-#clock-view {text-align:center;min-width:76px;padding:0 4px;font-size:14px;color:#f6f4ff}
+.comfort-page .sky-top #jump-open{display:flex;align-items:center;gap:7px;padding:0 8px;width:auto;font-size:14px;color:#f6f4ff}
+#jump-open svg{color:#ffbf8c}
+.comfort-page .sky-top .preview-date button:hover{background:#ffffff12}
+.comfort-page #clock-change{color:#ffcc99;font-size:13px;background:#ffbd8212;border:1px solid #ffbd8240;border-radius:9px;min-height:32px;padding:4px 9px}
+#jump{width:min(94vw,440px)}
+#jump .comfort-times{margin-top:18px}
+#jump-fold{margin-top:12px;display:grid;gap:6px}
+#jump-pass{font:inherit;min-height:42px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:6px;padding:6px}
+#jump-note:not(:empty){margin-top:14px;font-size:14px}
+#jump-zone{overflow-wrap:anywhere}
 #clock-context {font-size:14px;color:#d3cee8}
 #clock-context:empty {display:none}
 .comfort-page .sky-top output {font-weight:650;font-size:24px;letter-spacing:-.5px}
@@ -186,10 +195,8 @@
 .comfort-page #comfort-scrub {position:absolute;inset:0;opacity:0;margin:0;height:100%;width:100%;cursor:ew-resize}
 .comfort-page #comfort-scrub::-webkit-slider-thumb {width:2px;border:0}
 .plot:focus-within {outline:2px solid #ffbc87;outline-offset:5px;border-radius:12px}
-.ticks {display:flex;justify-content:space-between;color:#c4bed7;font-size:12px;margin:6px 0 14px}
-.ticks span {flex:1;text-align:center}
-.ticks span:first-child {flex:.5;text-align:left}
-.ticks span:last-child {flex:.5;text-align:right}
+.ticks {position:relative;display:flex;justify-content:space-between;color:#c4bed7;font-size:12px;margin:6px 0 14px}
+.ticks span:not(:first-child,:last-child) {position:absolute;transform:translateX(-50%)}
 .comfort-page .comfort-timeline button {min-height:36px;background:#ffffff0a;color:#eeeaff;border:1px solid #ffffff30;font-size:14px;border-radius:10px;padding:6px 12px}
 .comfort-page .comfort-timeline button:enabled:hover {background:#ffffff20}
 .comfort-page #comfort-autoplay {background:#ffc294;color:#21182d;border-color:transparent;font-weight:650;min-width:102px}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 
 import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController, createSettingsStore, scheduleCopy, reviewSchedule } from "./web/controller.js";
-import { advancePreview, nextDayStart, nextChange, nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
+import { previewAxis, advancePreview, nextDayStart, nextChange, nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
 
 test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
   const schedule = { day: "08:00", evening: "20:00" };
@@ -915,6 +915,56 @@ test("one solar night stays continuous across midnight and both clock changes", 
     assert.equal(nextDayStart(pacific, new Date(time-1000)), nextDayStart(pacific, new Date(time)));
     if (after.minute === 0) assert.deepEqual(warmthAt(before, 1440, pacific), b);
   }
+});
+
+test("every chart minute matches the live clock and tint on short, long and ordinary days", () => {
+  const island = {...pacific,zone:"Australia/Lord_Howe",scheduleMode:"fixed"};
+  for (const [settings,start,length] of [
+    [pacific,"2026-03-08T08:00Z",1380],
+    [pacific,"2026-11-01T07:00Z",1500],
+    [island,"2026-04-04T13:00Z",1470],
+    [island,"2026-10-03T13:30Z",1410],
+    [pacific,"2026-11-02T08:00Z",1440]
+  ]) {
+    const midnight = Date.parse(start);
+    const s = scheduleFor(settings,new Date(midnight));
+    const axis = previewAxis(s,settings);
+    assert.equal(axis.length,length);
+    for (let i=0;i<length;i++) {
+      const live = scheduleFor(settings,new Date(midnight+i*60000));
+      const {minute,secondHour} = axis.at(i);
+      assert.equal(live.date,s.date);
+      assert.equal(minute,live.minute);
+      assert.equal(axis.position(live.minute,live.secondHour),i);
+      assert.equal(axis.position(minute,secondHour),i);
+      assert.deepEqual(warmthAt({...s,secondHour},minute,settings),warmthAt(live,live.minute,settings));
+    }
+    assert.equal(scheduleFor(settings,new Date(midnight+length*60000)).date,s.date+1);
+  }
+});
+
+test("an adaptive peak can land on the second pass while a chosen clock time uses the first", () => {
+  const prefs = {...pacific,scheduleMode:"fixed",peakTime:null};
+  const day = scheduleFor(prefs,new Date("2026-11-01T08:00Z"));
+  const axis = previewAxis(day,prefs);
+  assert.deepEqual(axis.at(axis.peak),{minute:60,repeated:true,secondHour:true});
+  assert.equal(warmthAt(day,60,prefs).strength,451);
+  assert.equal(warmthAt({...day,secondHour:true},60,prefs).strength,500);
+  assert.equal(previewAxis(day,{...prefs,peakTime:"01:00"}).peak,60);
+  const next = advancePreview(day,119,20,prefs);
+  assert.equal(next.hit,true);
+  assert.equal(axis.position(next.minute,next.secondHour),axis.peak);
+});
+
+test("missing clock times land on the next valid preview position", () => {
+  const day = scheduleFor(pacific,new Date("2026-03-08T09:59Z"));
+  const axis = previewAxis(day,{...pacific,peakTime:"02:30"});
+  assert.equal(axis.at(axis.peak).minute,180);
+  assert.equal(axis.position(150),120);
+  assert.equal(axis.at(119).minute,119);
+  assert.equal(axis.at(120).minute,180);
+  const skipped = scheduleFor({...pacific,zone:"Pacific/Apia"},new Date(),Date.UTC(2011,11,30)/86400000);
+  assert.equal(previewAxis(skipped,pacific).length,0);
 });
 
 test("playback skips missing minutes, repeats the fall hour and reaches the same peak and sunrise", () => {

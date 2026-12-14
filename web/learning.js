@@ -1,4 +1,4 @@
-import { isDayAt, minuteClock, nightHistory } from "./comfort-model.js?v=12";
+import { isDayAt, minuteClock, nightHistory } from "./comfort-model.js?v=13";
 
 const $ = id => document.getElementById(id);
 const key = "comfort-night-hours-v1";

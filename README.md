@@ -57,7 +57,11 @@ Choose **Resume tint** to return early. Automatic uses the current point on the 
 
 Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. In Automatic, a lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
 
-Use the arrows beside **Today** to check another date at the same time. **Now** returns to the live schedule. Playback follows the selected time zone across midnight, skips missing minutes in spring and labels both passes through a repeated hour. Solar fades use the sunset and sunrise of the same night. A peak inside a skipped hour moves to the first valid minute. A repeated peak occurs only on the first pass.
+Select **Today** or the date above the chart to preview an exact date and time. The arrows move one day at a time. **Now** returns to the live schedule. Previewing leaves the Windows clock, saved settings and display alone unless you choose **Try on screen**.
+
+The chart follows elapsed time in the schedule’s time zone. On a clock change day, select the clock change to jump to it. A skipped time moves to the next available minute. For a repeated time, choose **First pass** or **Second pass**. The slider visits both in order, including on a half-hour change.
+
+A personal peak in a repeated interval occurs once on the first pass. The midpoint of a night can land on either pass. **Peak** and **Play day** follow the same occurrence as the live scheduler. Solar fades use sunset and sunrise from the same night.
 
 **Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise.
 

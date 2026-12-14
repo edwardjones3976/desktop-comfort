@@ -76,11 +76,11 @@ function dayTimes(settings, serial, clock) {
 }
 // Missing times resolve to the next valid minute. A scheduled time in a
 // repeated hour occurs once, while the live clock can visit that hour twice.
-function elapsedMinute(s, minute, live = false) {
+function elapsedMinute(s, minute, secondHour = false) {
   const c = s.change;
   if (!c) return minute;
   if (minute >= c.from) return c.from + Math.max(0, minute - c.to);
-  if (live && s.secondHour && minute >= c.to) return minute + c.from - c.to;
+  if (secondHour && minute >= c.to) return minute + c.from - c.to;
   return minute;
 }
 function wallMinute(s, elapsed) {
@@ -88,7 +88,7 @@ function wallMinute(s, elapsed) {
   return c && elapsed >= c.from ? elapsed + c.to - c.from : elapsed;
 }
 function nextBoundary(s, name) {
-  const now = elapsedMinute(s, s.minute, true);
+  const now = elapsedMinute(s, s.minute, s.secondHour);
   const today = elapsedMinute(s, clockMinutes(s[name]));
   const tomorrow = name === "day" ? s.nextDay : s.nextEvening;
   return today > now ? today : elapsedMinute(s, 1440 + clockMinutes(tomorrow));
@@ -99,7 +99,7 @@ export function nextChange(s) {
   return { name: day < evening ? "Day" : "Evening", tomorrow: minute >= 1440, time: minuteClock(minute) };
 }
 function boundaryTime(s, now, boundary) {
-  const remaining = boundary - elapsedMinute(s, s.minute, true);
+  const remaining = boundary - elapsedMinute(s, s.minute, s.secondHour);
   return (Math.floor(+now / 60000) + remaining) * 60000;
 }
 export function nextDayStart(settings, now) {
@@ -122,7 +122,7 @@ export function manualMode(settings, now) {
 
 export function isDayAt(s, minute) {
   const start = elapsedMinute(s, clockMinutes(s.day)), end = elapsedMinute(s, clockMinutes(s.evening));
-  const t = elapsedMinute(s, minute, true);
+  const t = elapsedMinute(s, minute, s.secondHour);
   return s.day < s.evening ? t >= start && t < end : t >= start || t < end;
 }
 
@@ -155,16 +155,34 @@ function nightFor(s, time, prefs) {
   const peak = desired && chosen > start && chosen < end ? chosen : start + Math.round((end - start) / 2);
   return { start, end, peak };
 }
+function chartPeak(s,prefs) {
+  const peak = nightFor(s, elapsedMinute(s, 0), prefs).peak;
+  if (peak >= elapsedMinute(s,0) && peak < elapsedMinute(s,1440)) return peak;
+  const tonight = nightFor(s, elapsedMinute(s, clockMinutes(s.evening)), prefs).peak;
+  if (tonight < elapsedMinute(s,1440)) return tonight;
+  return elapsedMinute(s, wallMinute(s,tonight) % 1440);
+}
 export function peakMinute(s, prefs) {
-  // The marker belongs to the chart's date, even when tonight's peak is tomorrow.
-  const peak = wallMinute(s, nightFor(s, elapsedMinute(s, 0), prefs).peak);
-  if (peak >= 0 && peak < 1440) return peak;
-  return wallMinute(s, nightFor(s, elapsedMinute(s, clockMinutes(s.evening)), prefs).peak) % 1440;
+  return wallMinute(s,chartPeak(s,prefs));
+}
+
+// Slider positions count real minutes since local midnight. Two occurrences
+// of a repeated wall time must be independently selectable, even at the peak.
+export function previewAxis(s,prefs) {
+  const origin = elapsedMinute(s,0), c = s.change;
+  const length = elapsedMinute(s,1440) - origin;
+  const position = (minute,secondHour=false) => elapsedMinute(s,minute,secondHour) - origin;
+  function at(index) {
+    const minute = wallMinute(s,index + origin);
+    const repeated = !!c && minute >= c.to && minute < c.from;
+    return { minute, repeated, secondHour:repeated && index + origin >= c.from };
+  }
+  return { length, position, at, peak:chartPeak(s,prefs) - origin };
 }
 
 // Stop at midnight so the next frame can use the new date's solar times.
 export function advancePreview(s, minute, due, prefs) {
-  const from = elapsedMinute(s, minute, true);
+  const from = elapsedMinute(s, minute, s.secondHour);
   const peak = nightFor(s, from, prefs).peak;
   const showPeak = prefs.amplifier || prefs.fade === "smart" || prefs.morningFade === "smart";
   const end = Math.min(from + due, elapsedMinute(s, 1440));
@@ -186,7 +204,7 @@ function smartRise(elapsed, duration) {
 }
 
 export function warmthAt(s, m, prefs) {
-  const time = elapsedMinute(s, m, true);
+  const time = elapsedMinute(s, m, s.secondHour);
   const night = !isDayAt(s, m);
   const { strength, dayStrength = 0, fade = 60, morningFade = 60,
     sleepEnabled, bedtime, wake, sleepStrength } = prefs;

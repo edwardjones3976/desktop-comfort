@@ -1,5 +1,5 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone, nextDayStart, nextChangeTime, manualMode } from "./comfort-model.js?v=12";
+import { scheduledLight, isDayAt, scheduleFor, validZone, nextDayStart, nextChangeTime, manualMode } from "./comfort-model.js?v=13";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;

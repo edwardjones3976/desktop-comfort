@@ -39,9 +39,8 @@ canvas,#scrub{width:100%;height:clamp(178px,22vh,235px);display:block}
 #marker.night i{background:#25213e;box-shadow:inset 7px -3px #fff1da,0 0 0 6px #fff5e933}
 #marker b{width:11px;height:11px;border:2px solid white;background:#fc9658;box-shadow:0 0 8px #ff905e}
 #scrub{position:absolute;inset:0;opacity:0;cursor:ew-resize;margin:0}
-.ticks{display:grid;grid-template-columns:1fr 2fr 2fr 2fr 1fr;text-align:center;color:var(--muted);font-size:12px;margin:6px 0 14px}
-.ticks span:first-child{text-align:left}
-.ticks span:last-child{text-align:right}
+.ticks{display:flex;position:relative;justify-content:space-between;color:var(--muted);font-size:12px;margin:6px 0 14px}
+.ticks span:not(:first-child,:last-child){position:absolute;transform:translateX(-50%)}
 .jump,.actions{gap:8px;flex-wrap:wrap}
 input,select,button{font:inherit;color:inherit;min-width:0}
 button,select,input[type=time]{background:#ffffff08;border:1px solid var(--line);border-radius:10px;min-height:40px;padding:7px 12px}
@@ -187,7 +186,8 @@ footer{border-top:1px solid var(--line);margin-top:6px;padding-top:16px;font-siz
       <p>Choose <b>Sunrise and sunset</b> in Schedule, confirm your time zone and use your location or enter coordinates. Your fixed hours remain available as a fallback. Save the schedule.</p>
     </details>
     <details><summary>Preview or pause the tint</summary>
-      <p>Use the timeline to preview other dates. <b>Test for 3s</b> applies the slider total to all displays. At 500, only red remains visible. Press Esc to end a screen test early. Use <b>Pause tint</b> in the tray to temporarily restore neutral colors.</p>
+      <p>Choose the date above the timeline to preview an exact time. On clock change days you can select either pass through a repeated time.</p>
+      <p><b>Test for 3s</b> applies the slider total to all displays. At 500, only red remains visible. Press Esc to end a screen test early. Use <b>Pause tint</b> in the tray to temporarily restore neutral colors.</p>
       <p>Choose <b>Day</b> or <b>Evening</b> and set <b>Return to Automatic</b> for 15 minutes, one hour or the next scheduled change.</p>
     </details>
     <details><summary>Learn a peak on this PC</summary>
@@ -209,7 +209,7 @@ footer{border-top:1px solid var(--line);margin-top:6px;padding-top:16px;font-siz
 </main>
 <!-- dependencies -->
 <script type="module">
-import { clockMinutes, isDayAt, minuteClock, peakMinute, scheduleFor, warmthAt } from "comfort-model";
+import { clockMinutes, isDayAt, minuteClock, previewAxis, scheduleFor, warmthAt } from "comfort-model";
 import { normalizeComfortSettings } from "controller";
 import { drawSky } from "sky";
 
@@ -218,39 +218,34 @@ const form = $("planner"), scrub = $("scrub"), canvas = $("sky");
 const original = normalizeComfortSettings(null);
 const instructions = $("saved").textContent;
 const jumps = [...document.querySelectorAll(".jump button")];
-let settings, schedule, plot, selected = "peak-start", minute;
+let settings, schedule, axis, plot, selected = "peak-start";
 
 function seek(id) {
   if (!settings) return;
   selected = id;
-  schedule.secondHour = false;
   if (id === "now") {
     const current = scheduleFor(settings);
-    schedule.secondHour = current.secondHour;
-    scrub.value = current.minute;
+    scrub.value = axis.position(current.minute,current.secondHour);
   } else if (id) {
-    scrub.value = id === "peak-start" ? peakMinute(schedule,settings) :
-      clockMinutes(id === "day-start" ? schedule.day : schedule.evening);
+    scrub.value = id === "peak-start" ? axis.peak :
+      axis.position(clockMinutes(id === "day-start" ? schedule.day : schedule.evening));
   }
-  const change = schedule.change;
-  const value = scrub.valueAsNumber;
-  if (change && value >= change.from && value < change.to) {
-    scrub.value = value < minute ? Math.max(0, change.from - 1) : change.to % 1440;
-  }
-  minute = scrub.valueAsNumber;
-  const at = warmthAt(schedule,minute,settings);
+  const index = scrub.valueAsNumber;
+  const {minute,repeated,secondHour} = axis.at(index);
+  const at = warmthAt({...schedule,secondHour},minute,settings);
+  const phase = at.phase + (repeated ? (secondHour ? " · Second" : " · First") : "");
   $("time").textContent = minuteClock(minute);
-  $("phase").textContent = at.phase;
+  $("phase").textContent = phase;
   $("base").textContent = at.base + "%";
   $("boost").textContent = "+" + at.amplifier + "%";
   $("total").textContent = at.strength;
-  scrub.setAttribute("aria-valuetext",minuteClock(minute) + ", " + at.phase + ", warmth " + at.strength);
+  scrub.setAttribute("aria-valuetext",minuteClock(minute) + ", " + phase + ", warmth " + at.strength);
   for (const b of jumps) b.setAttribute("aria-pressed", String(b.id === id));
   if (!plot) return;
   const marker = $("marker");
   marker.classList.toggle("night", at.theme === "dark");
-  marker.style.left = "clamp(1px," + (minute/14.4) + "%,calc(100% - 1px))";
-  marker.querySelector("i").style.top = plot.orbit(minute) + "px";
+  marker.style.left = "clamp(1px," + (index/axis.length*100) + "%,calc(100% - 1px))";
+  marker.querySelector("i").style.top = plot.orbit(index) + "px";
   marker.querySelector("b").style.top = plot.height(at.strength) + "px";
 }
 
@@ -275,9 +270,12 @@ function refresh() {
   const warmthDefaults = $("remember").checked ? {strength,amplifier} : undefined;
   settings = normalizeComfortSettings({...original,day,evening,peakTime,strength,amplifier,warmthDefaults});
   schedule = scheduleFor(settings);
-  const clock = minuteClock(peakMinute(schedule,settings));
-  $("day-start").textContent = "Day " + day;
-  $("evening-start").textContent = "Evening " + evening;
+  axis = previewAxis(schedule,settings);
+  scrub.max = axis.length - 1;
+  const clock = minuteClock(axis.at(axis.peak).minute);
+  const boundary = time => minuteClock(axis.at(axis.position(clockMinutes(time))).minute);
+  $("day-start").textContent = "Day " + boundary(day);
+  $("evening-start").textContent = "Evening " + boundary(evening);
   $("peak-start").textContent = "Peak " + clock;
   if (!personal) $("peak").value = clock;
   const cap = Math.min(4*strength,amplifier);

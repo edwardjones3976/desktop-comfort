@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=14">
-  <script src="/comfort.js?v=16" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=15">
+  <script src="/comfort.js?v=17" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -33,6 +33,24 @@
       </div>
       <p id="repair-error" role="alert"></p>
     </section>
+    <dialog id="jump" aria-labelledby="jump-title">
+      <form id="jump-form">
+        <h2 id="jump-title">Preview date and time</h2>
+        <p id="jump-zone" class="comfort-caption"></p>
+        <div class="comfort-times">
+          <label>Date<input type="date" id="jump-date" required min="0100-01-01" max="9999-12-31"></label>
+          <label>Time<input type="time" id="jump-time" required aria-describedby="jump-note"></label>
+        </div>
+        <label id="jump-fold" hidden>Repeated time
+          <select id="jump-pass"><option value="first">First pass</option><option value="second">Second pass</option></select>
+        </label>
+        <p id="jump-note" role="status"></p>
+        <div class="comfort-save-row">
+          <button id="jump-cancel" type="button">Cancel</button>
+          <button id="jump-go" type="submit">Preview</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="transfer" aria-labelledby="transfer-title" aria-describedby="transfer-note">
       <div class="transfer-head">
         <img src="sunset.png" height="40" width="40" alt="">
@@ -70,11 +88,15 @@
       <div>
         <div class="preview-date" role="group" aria-label="Preview date">
           <button id="previous-day" type="button" aria-label="Previous day" title="Previous day" disabled>‹</button>
-          <label for="comfort-scrub" id="clock-view" aria-live="polite">Today</label>
+          <button type="button" id="jump-open" aria-haspopup="dialog" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/></svg>
+            <span id="clock-view" aria-live="polite">Today</span>
+          </button>
           <button id="next-day" type="button" aria-label="Next day" title="Next day" disabled>›</button>
         </div>
         <output id="comfort-scrub-label" for="comfort-scrub" aria-live="off"></output>
         <span id="clock-context"></span>
+        <button type="button" id="clock-change" title="Jump to the clock change" hidden></button>
       </div>
       <div id="strength-view"></div>
     </div>
