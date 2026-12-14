@@ -97,6 +97,92 @@ test("warmth and schedule saves never enable a disabled integration or touch Win
   assert.deepEqual(f.calls, []);
 });
 
+test("one tray choice from Off applies only the requested theme and warmth", async () => {
+  for (const [mode, time, expected] of [
+    ["light", at(4,45), [["warmth",0],["theme","light"]]],
+    ["dark", at(12), [["theme","dark"],["warmth",500]]],
+    ["resume", at(4,45), [["theme","dark"],["warmth",500]]]
+  ]) {
+    const f = fixture({ strength:100, amplifier:400, fade:"smart", morningFade:"smart", peakTime:"04:45" });
+    const writes = [], save = f.deps.write;
+    f.deps.write = s => { writes.push(s.override); return save(s); };
+    f.deps.now = () => time;
+    const app = createComfortController(f.deps);
+    const result = await app.set({ action:"choose", mode });
+    assert.equal(result.ok, true);
+    assert.deepEqual(writes, [mode === "resume" ? null : mode]);
+    assert.deepEqual(f.calls, expected);
+    assert.equal(result.settings.peakTime, "04:45");
+    await app.tick();
+    assert.deepEqual(f.calls, expected);
+  }
+});
+
+test("reselecting any checked tray mode preserves pauses, timers and the settings backup", async () => {
+  for (const mode of ["off","light","dark","resume"]) {
+    const f = fixture();
+    const command = { action:"choose", mode };
+    if (mode !== "off") {
+      await f.controller.set(command);
+      if (mode !== "resume") await f.controller.set({action:"returnTimer",duration:60});
+      await f.controller.set({action:"pauseTint",duration:15});
+    }
+    const before = f.settings();
+    f.calls.length = 0;
+    const result = await f.controller.set(command);
+    assert.equal(result.ok, true);
+    assert.equal(result.saved, false);
+    assert.equal(f.settings(), before);
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test("invalid tray modes and save failures cannot turn on the display", async () => {
+  const f = fixture();
+  for (const mode of [undefined,"save","enable","off ",null,42]) {
+    assert.equal((await f.controller.set({action:"choose",mode})).ok, false);
+  }
+  f.deps.write = async () => { throw new Error("Storage unavailable"); };
+  const failed = await f.controller.set({action:"choose", mode:"light"});
+  assert.equal(failed.saved, false);
+  assert.match(failed.message, /Storage/);
+  assert.equal(f.settings().enabled, false);
+  assert.deepEqual(f.calls, []);
+});
+
+test("a deferred tray choice resumes in that mode without applying Automatic", async () => {
+  const f = fixture({strength:100, amplifier:400});
+  f.deps.capture = async () => ({foreground:{}});
+  const pending = await f.controller.set({action:"choose", mode:"light"});
+  assert.equal(pending.pendingReason,"desktop-unavailable");
+  assert.deepEqual(f.calls, []);
+  await f.controller.tick({foreground:{pid:1}});
+  assert.deepEqual(f.calls,[["warmth",0],["theme","light"]]);
+});
+
+test("an interrupted fade never confirms or logs a target the screen did not reach", async () => {
+  for (const [hour, mode] of [[4,"light"],[12,"dark"]]) {
+    const f = fixture({enabled:true, override:mode, overrideUntil:+at(hour,1), strength:100, amplifier:400});
+    let time = at(hour);
+    f.deps.now = () => time;
+    const app = createComfortController(f.deps);
+    await app.tick();
+    const warm = f.deps.setWarmth;
+    f.deps.setWarmth = async () => { await warm(60); return false; };
+    time = at(hour,2);
+    await app.tick();
+    const state = await app.get();
+    assert.equal(state.pendingReason,"applying");
+    assert.equal(state.applied.strength,60);
+    assert.equal(f.audits.length,1);
+    f.deps.setWarmth = warm;
+    const off = await app.set({action:"choose", mode:"off"});
+    assert.equal(off.applied.strength,0);
+    assert.equal(off.applied.theme,null);
+    assert.equal(off.pendingReason,null);
+  }
+});
+
 test("Day stays neutral while an Evening strength is saved", async () => {
   const f = fixture({ enabled: true, override: "light" });
   await f.controller.tick();

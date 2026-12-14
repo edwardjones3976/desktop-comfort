@@ -60,8 +60,12 @@ export function desktopComfortPreset(settings, now = new Date()) {
   return isDayAt(schedule, schedule.minute) ? "light" : "dark";
 }
 
+export function appearanceMode({ enabled, override }) {
+  return enabled ? override || "resume" : "off";
+}
+
 export function comfortSettingsForAction(previous, body, now = new Date()) {
-  if (!body || !["save", "enable", "strength", "light", "dark", "resume", "off", "pauseTint", "resumeTint", "returnTimer"].includes(body.action)) {
+  if (!body || !["save", "enable", "choose", "strength", "light", "dark", "resume", "off", "pauseTint", "resumeTint", "returnTimer"].includes(body.action)) {
     throw new Error("Choose a Desktop Comfort action.");
   }
   if (body.action === "save") {
@@ -98,6 +102,12 @@ export function comfortSettingsForAction(previous, body, now = new Date()) {
       : now.getTime() + body.duration * 60000 };
   }
   const { pauseUntil, ...active } = untimed;
+  if (body.action === "choose") {
+    const { mode } = body;
+    if (!["off", "resume", "light", "dark"].includes(mode)) throw new Error("Choose an appearance mode.");
+    if (mode === appearanceMode(previous)) return previous;
+    return { ...active, enabled: mode !== "off", override: mode === "off" || mode === "resume" ? null : mode };
+  }
   if (body.action === "off") return { ...active, enabled: false, override: null };
   if (body.action === "enable") return { ...active, enabled: true, override: null };
   if (!previous.enabled) throw new Error("Turn on Desktop Comfort first.");
@@ -183,7 +193,8 @@ export function createComfortController(deps) {
     // Ease both directions on a timed return. Off and explicit pauses still release immediately.
     const returning = timedHold && !!wanted.phase;
     let from = returning ? (warm.active ? warm.strength : 0) : null;
-    if (!wanted.strength) await deps.setWarmth(0, from);
+    // A request for neutral colors can interrupt a fade before it reaches its target.
+    if (!wanted.strength && await deps.setWarmth(0, from) === false) return;
     if (wanted.theme !== applied.theme || !applied.verifiedAt) {
       await deps.setTheme(wanted.theme);
       applied = { theme: wanted.theme, strength: wanted.strength ? null : 0, verifiedAt: now().toISOString() };
@@ -191,7 +202,7 @@ export function createComfortController(deps) {
     if (wanted.strength) {
       const soften = (settings.fade === "smart" || settings.morningFade === "smart") && !manualMode(settings, now()) && warm.active;
       if (!returning) from = tintPaused ? 0 : soften ? warm.strength : null;
-      await deps.setWarmth(wanted.strength, from);
+      if (await deps.setWarmth(wanted.strength, from) === false) return;
     }
     applied = { theme: wanted.theme, strength: wanted.strength, verifiedAt: now().toISOString() };
     confirmed(wanted);
@@ -225,6 +236,10 @@ export function createComfortController(deps) {
           settings = normalizeComfortSettings({ ...previous, ...undoDefaults }, now());
         } else {
           settings = comfortSettingsForAction(previous, body, now());
+        }
+        if (settings === previous) {
+          if (problem || pendingReason) await apply(settings);
+          return { ...await snapshot(), busy: false, saved };
         }
         await deps.write(settings);
         if (!["pauseTint", "resumeTint"].includes(body.action))

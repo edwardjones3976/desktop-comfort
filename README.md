@@ -15,6 +15,8 @@ Run the shortcut command once to add Desktop and Start menu entries and a Startu
 
 Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or solar times, confirm the time zone and enter local coordinates or use the location button. Save the schedule, then turn it on. Automatic follows the timeline. Day and Evening stay selected until you return to Automatic or a return timer ends.
 
+While Desktop Comfort is off, right-click its tray icon to start directly in **Day**, **Evening** or **Automatic**. Choosing the checked mode preserves any pause and return timer. **Turn off**, **Day** and **Pause tint** can interrupt a fade to restore neutral colors.
+
 Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases the display effect. To disable automatic launch, remove its shortcut from the current user's Startup folder.
 
 ## Return to Automatic

@@ -285,7 +285,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=11";
+import { appearanceMode, createComfortController } from "./controller.js?v=12";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -420,12 +420,14 @@ const engine=createComfortController({
      try {
        while (true) {
          await fadeStep();
+         if (interruptFade) return false;
          const x=(performance.now()-start)/900;
          if (x>=1) break;
          const next=Math.round(previous+(value-previous)*x*x*(3-2*x));
          if (next!==last) { host.Warm(next); last=next; }
        }
      } finally {
+       interruptFade=false;
        adjusting=false;
        controls();
      }
@@ -463,11 +465,11 @@ function displayStatus({settings, schedule, applied, status, problem, pendingRea
 
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- const {enabled, override, overrideUntil, pauseUntil} = s.settings;
+ const {overrideUntil, pauseUntil} = s.settings;
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
- const mode = enabled ? override || "resume" : "off";
- host.Report(JSON.stringify({timeline:11,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ const mode = appearanceMode(s.settings);
+ host.Report(JSON.stringify({timeline:12,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
    overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));
@@ -496,14 +498,7 @@ async function tick() {
   }
   await refresh();
 }
-window.choose=async action=>{
- stopDemo();
- if(host.Waiting()){await refresh();return;}
- const s=await engine.get();
- if(s.settings.enabled && s.settings.override===action) return;
- if(action!=="off"&&!s.settings.enabled)await engine.set({action:"enable"});
- await engine.set({action});await refresh();
-};
+window.choose = mode => apply({action:"choose", mode});
 function showError(message) {
   $("comfort-recovery").hidden = false;
   $("recovery-message").textContent = message;
@@ -528,7 +523,20 @@ async function refresh() {
   } finally { updateClock(); }
 }
 
-async function apply(body) {
+let applying, interruptFade = false;
+function apply(body) {
+  // Tray commands can arrive while Windows is still easing back to Automatic.
+  const pending = applying || ticking;
+  if (pending) {
+    if (adjusting && (body.action === "pauseTint" || body.action === "off" || body.action === "light" ||
+        (body.action === "choose" && ["off", "light"].includes(body.mode)))) interruptFade = true;
+    return pending.then(() => apply(body));
+  }
+  applying = applyChange(body).finally(() => { applying = null; });
+  return applying;
+}
+
+async function applyChange(body) {
   stopDemo();
   if (busy || uncertain) return;
   busy = true;
