@@ -2,6 +2,14 @@
 
 A Windows tray app for local theme and screen warmth schedules. Drag the timeline or play a day to preview a transition inside the app. Day, evening and optional bedtime use the same curve as the scheduler.
 
+## Plan a schedule offline
+
+Open **Start here.html** from the extracted Windows ZIP in Edge or Chrome. For a source checkout, run `node setup/build.mjs` to create `bin/Start here.html`.
+
+Drag the timeline, choose hours and adjust both sliders. **Use these levels as my defaults** sets the values that **Restore defaults** will bring back. **Save schedule** downloads a file with Smart fades and fixed hours that follow the destination PC’s clock. It contains no location or activity history.
+
+On a fresh installation, choose **Schedule → Open backup**, select the downloaded file and review the settings. Choose **Restore settings**. The app stays off until you turn it on. For sunrise and sunset timing, set the location on that PC.
+
 ## Set up on this PC
 
 Use a Windows x64 PC with the .NET SDK, .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. Build in a user-writable, local checkout. In Command Prompt, from this repository, run
@@ -81,7 +89,7 @@ The color matrix is an approximation on the app's own scale. Another active scre
 
 ## Check the schedule
 
-Run `node --test schedule.test.mjs` with Node.js 22 or later. Tests use simulated displays. Microsoft WebView2 is restored from NuGet under its own license.
+Run `node --test schedule.test.mjs tests/setup.test.mjs` with Node.js 22 or later. Tests use simulated displays. Microsoft WebView2 is restored from NuGet under its own license.
 
 To check the Windows tray commands and deadlines without changing the display, run these commands from a Developer Command Prompt in the repository.
 

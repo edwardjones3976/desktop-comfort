@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop Comfort · Windows setup</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--peach:#ffbd88;--lilac:#c9b3ff;--muted:#bbb9d2;--line:#ffffff24;--card:#1c1b33}
+body{background:radial-gradient(ellipse 68% 430px at 25% 0,#2f2245,transparent),#100f21;color:#faf9ff;font:16px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;margin:0}
+main{max-width:966px;margin:auto;padding:26px 28px}
+header,.brand,.readout,.numbers,.jump,.actions,.remember,button{display:flex;align-items:center;gap:12px}
+header,.readout{justify-content:space-between}
+header{margin-bottom:24px}
+.brand{font-size:20px;font-weight:650;letter-spacing:-.5px}
+a{color:var(--lilac);text-underline-offset:4px;text-decoration:none;font-size:15px}
+a:hover{text-decoration:underline}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.04em;line-height:1.2;margin-bottom:6px}
+h2{font-size:19px;letter-spacing:-.02em}
+p,footer{color:var(--muted)}
+[hidden],p:empty{display:none}
+:focus-visible,.landscape:focus-within{outline:3px solid #ffdeac;outline-offset:4px}
+#preview,form{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px 24px}
+#preview{margin-top:22px;font-variant-numeric:tabular-nums}
+.readout{flex-wrap:wrap;gap:8px;margin-bottom:13px}
+#time{font-size:28px;letter-spacing:-1px}
+#phase{font-size:16px;color:var(--peach);margin-left:7px}
+.numbers{font-size:14px;flex-wrap:wrap;gap:6px 22px;color:var(--muted)}
+.numbers b{font-weight:650;margin-left:4px;color:white}
+#base,#strength-value{color:var(--peach)}
+#boost,#amp-value{color:var(--lilac)}
+.landscape{position:relative;border-radius:12px;overflow:hidden}
+canvas,#scrub{width:100%;height:clamp(178px,22vh,235px);display:block}
+#marker{background:#fffc;width:2px;top:0;bottom:0;position:absolute;transform:translateX(-1px)}
+#marker i,#marker b{position:absolute;transform:translate(-50%,-50%);border-radius:50%}
+#marker i{background:#fff1b4;width:21px;height:21px;box-shadow:0 0 0 6px #ffdb7733,0 0 25px #ffb652}
+#marker.night i{background:#25213e;box-shadow:inset 7px -3px #fff1da,0 0 0 6px #fff5e933}
+#marker b{width:11px;height:11px;border:2px solid white;background:#fc9658;box-shadow:0 0 8px #ff905e}
+#scrub{position:absolute;inset:0;opacity:0;cursor:ew-resize;margin:0}
+.ticks{display:grid;grid-template-columns:1fr 2fr 2fr 2fr 1fr;text-align:center;color:var(--muted);font-size:12px;margin:6px 0 14px}
+.ticks span:first-child{text-align:left}
+.ticks span:last-child{text-align:right}
+.jump,.actions{gap:8px;flex-wrap:wrap}
+input,select,button{font:inherit;color:inherit;min-width:0}
+button,select,input[type=time]{background:#ffffff08;border:1px solid var(--line);border-radius:10px;min-height:40px;padding:7px 12px}
+select,input[type=time]{background:#131328;padding:6px 9px;min-height:43px;margin-top:6px;width:100%}
+button,select,summary,input[type=range],.remember{cursor:pointer}
+button:hover:enabled,.jump [aria-pressed=true]{border-color:var(--peach);background:#ffbd8812}
+button:disabled{opacity:.5;cursor:default}
+.jump button{font-size:14px;justify-content:center}
+.jump #now{margin-left:auto}
+.jump [aria-pressed=true]{color:var(--peach)}
+form{margin-top:16px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.choices section{min-width:0}
+.choices h2{margin-bottom:15px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px 12px}
+label{display:block;font-size:15px;min-width:0}
+#adapt,.remember,#saved,#hint,#issue{font-size:14px}
+#adapt{align-self:end;min-height:42px}
+.level{display:grid;grid-template-columns:auto 1fr;gap:3px;margin:4px 0 9px}
+output{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.level input{grid-column:1/-1;width:100%;height:22px;margin:0;accent-color:var(--peach)}
+#amplifier{accent-color:var(--lilac)}
+.remember{gap:8px;color:var(--muted);min-height:26px}
+.remember input{accent-color:var(--lilac);width:17px;height:17px;margin:0}
+#hint,#issue{margin-top:14px;color:var(--peach)}
+#issue{color:#ffada8}
+.actions{margin-top:18px;padding-top:17px;border-top:1px solid var(--line);justify-content:space-between}
+#save{background:var(--peach);font-weight:650;color:#241627;gap:10px;padding-inline:17px;min-height:44px}
+#save:hover:enabled{background:#ffd0a8}
+#saved{margin-top:12px}
+#install{padding:28px 6px 12px;scroll-margin-top:5px}
+ol{padding-left:24px;color:#dfdeee}
+li{padding:0 0 10px 5px}
+li::marker{color:var(--peach);font-weight:600}
+details{border-top:1px solid var(--line);padding:14px 0}
+summary{font-weight:600}
+summary::marker{color:var(--lilac)}
+details p{margin-top:10px}
+code{font-size:.92em;color:var(--lilac);overflow-wrap:anywhere}
+footer{border-top:1px solid var(--line);margin-top:6px;padding-top:16px;font-size:13px}
+@media(min-width:781px) and (max-height:1030px){
+ main{padding-block:16px}
+ header{margin-bottom:14px}
+ #preview,form{padding-block:14px}
+ #preview{margin-top:16px}
+ .readout{margin-bottom:8px}
+ canvas,#scrub{height:clamp(160px,20vh,204px)}
+ .choices h2{margin-bottom:10px}
+ .pair{row-gap:10px}
+ .actions{margin-top:12px;padding-top:12px}
+ #saved{margin-top:8px}
+}
+@media(max-width:780px){
+ .choices{grid-template-columns:minmax(0,1fr);gap:20px}
+ .choices section+section{border-top:1px solid var(--line);padding-top:16px}
+ .numbers{width:100%;justify-content:space-between;gap:8px}
+ .numbers span{display:grid;gap:2px}
+ .numbers b{margin:0}
+ #preview,form{padding:16px}
+ main{padding:20px 16px}
+ .jump{display:grid;grid-template-columns:1fr 1fr}
+ .jump #now{margin:0}
+ .jump button{padding-inline:4px}
+ .brand{font-size:17px;gap:8px}
+ .brand img{width:36px;height:36px}
+ header{flex-wrap:wrap;gap:8px}
+ a{font-size:14px}
+}
+@media(max-width:360px){.pair{grid-template-columns:minmax(0,1fr)}.numbers{font-size:12px}.jump button{font-size:12px}}
+@media(forced-colors:active){.jump [aria-pressed=true]{outline:2px solid Highlight}#marker{background:Highlight;forced-color-adjust:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><img src="../web/sunset.png" width="46" height="46" alt="">Desktop Comfort</div>
+    <a href="#install">Windows setup <span aria-hidden="true">↓</span></a>
+  </header>
+  <h1>Plan your schedule</h1>
+  <p>Preview a full day without changing your screen.</p>
+  <section id="preview" aria-label="Schedule preview">
+    <div class="readout">
+      <div><strong id="time"></strong> <span id="phase"></span></div>
+      <div class="numbers">
+        <span>Strength <b id="base"></b></span>
+        <span>Amplifier <b id="boost"></b></span>
+        <span>Warmth <b id="total"></b></span>
+      </div>
+    </div>
+    <div class="landscape">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div id="marker" aria-hidden="true"><i></i><b></b></div>
+      <input aria-label="Preview time" id="scrub" type="range" min="0" max="1439" step="1">
+    </div>
+    <div class="ticks" aria-hidden="true"><span>00:00</span><span>06:00</span><span>Noon</span><span>18:00</span><span>00:00</span></div>
+    <div class="jump" role="group" aria-label="Jump to">
+      <button id="day-start"></button><button id="evening-start"></button><button id="peak-start"></button>
+      <button id="now">Now</button>
+    </div>
+  </section>
+  <noscript>Open this page in a browser with JavaScript enabled for the interactive preview.</noscript>
+  <form id="planner" novalidate>
+    <div class="choices">
+      <section aria-labelledby="hours">
+        <h2 id="hours">Hours</h2>
+        <div class="pair">
+          <label>Day starts<input required type="time" id="day"></label>
+          <label>Evening starts<input required type="time" id="evening"></label>
+          <label>Peak timing<select id="timing"><option value="adaptive">Adaptive</option><option value="personal">Personal peak</option></select></label>
+          <label id="personal" hidden>Peak time<input required type="time" id="peak" disabled></label>
+          <p id="adapt"></p>
+        </div>
+      </section>
+      <section aria-labelledby="levels">
+        <h2 id="levels">Peak warmth</h2>
+        <label class="level" for="strength">Evening strength<output for="strength" id="strength-value"></output>
+          <input type="range" id="strength" min="0" max="100">
+        </label>
+        <label class="level" for="amplifier">Warmth amplifier<output for="amplifier" id="amp-value"></output>
+          <input type="range" id="amplifier" min="0" max="400">
+        </label>
+        <label class="remember"><input type="checkbox" id="remember">Use these levels as my defaults</label>
+      </section>
+    </div>
+    <p id="issue" role="alert"></p>
+    <p id="hint" role="status"></p>
+    <div class="actions">
+      <button type="button" id="reset-all">Reset</button>
+      <button type="submit" id="save" disabled>Save schedule
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      </button>
+    </div>
+    <p id="saved" role="status">The file uses local time on the destination PC. It starts with Desktop Comfort off.</p>
+  </form>
+  <section id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Windows setup</h2>
+    <ol>
+      <li>Extract the Windows x64 ZIP into a writable folder. Keep the <b>web</b> folder beside <b>Desktop Comfort.exe</b>.</li>
+      <li>Open <b>Desktop Comfort.exe</b>. On a new installation, go to <b>Schedule → Open backup</b> and choose the schedule you saved here.</li>
+      <li>Review the hours and levels, select <b>Restore settings</b>, then turn the app on when ready. Closing the window keeps the app in the tray.</li>
+    </ol>
+    <details><summary>Switch to sunrise and sunset</summary>
+      <p>Choose <b>Sunrise and sunset</b> in Schedule, confirm your time zone and use your location or enter coordinates. Your fixed hours remain available as a fallback. Save the schedule.</p>
+    </details>
+    <details><summary>Preview or pause the tint</summary>
+      <p>Use the timeline to preview other dates. <b>Test for 3s</b> applies the slider total to all displays. At 500, only red remains visible. Press Esc to end a screen test early. Use <b>Pause tint</b> in the tray to temporarily restore neutral colors.</p>
+      <p>Choose <b>Day</b> or <b>Evening</b> and set <b>Return to Automatic</b> for 15 minutes, one hour or the next scheduled change.</p>
+    </details>
+    <details><summary>Learn a peak on this PC</summary>
+      <p>Choose Adaptive, set the amplifier above zero and use Automatic. After three completed nights, the median last active quarter-hour sets the peak. <b>Night history</b> lets you review, pause or clear local observations. Each PC learns independently.</p>
+    </details>
+    <details><summary>Launch at sign-in</summary>
+      <p>Open Command Prompt in the extracted folder. Run <code>"Desktop Comfort.exe" --shortcuts</code> once to create Desktop, Start menu and Startup shortcuts. To stop automatic launch, remove the Startup shortcut.</p>
+    </details>
+    <details><summary>Update or recover an existing installation</summary>
+      <p>Quit from the tray. Back up the app folder before extracting the new ZIP into that same folder. Keep your own settings files private.</p>
+      <p>If a profile is damaged, select <b>Choose backup</b> and review the settings before restoring. Keep a separate copy of <code>previous.json</code> first. Saving replaces it with the current file if one exists.</p>
+    </details>
+    <footer>Windows x64 · .NET Framework 4.8 · Microsoft Edge WebView2 Runtime</footer>
+  </section>
+</main>
+<!-- dependencies -->
+<script type="module">
+import { clockMinutes, isDayAt, minuteClock, peakMinute, scheduleFor, warmthAt } from "comfort-model";
+import { normalizeComfortSettings } from "controller";
+import { drawSky } from "sky";
+
+const $ = id => document.getElementById(id);
+const form = $("planner"), scrub = $("scrub"), canvas = $("sky");
+const original = normalizeComfortSettings(null);
+const instructions = $("saved").textContent;
+const jumps = [...document.querySelectorAll(".jump button")];
+let settings, schedule, plot, selected = "peak-start", minute;
+
+function seek(id) {
+  if (!settings) return;
+  selected = id;
+  schedule.secondHour = false;
+  if (id === "now") {
+    const current = scheduleFor(settings);
+    schedule.secondHour = current.secondHour;
+    scrub.value = current.minute;
+  } else if (id) {
+    scrub.value = id === "peak-start" ? peakMinute(schedule,settings) :
+      clockMinutes(id === "day-start" ? schedule.day : schedule.evening);
+  }
+  const change = schedule.change;
+  const value = scrub.valueAsNumber;
+  if (change && value >= change.from && value < change.to) {
+    scrub.value = value < minute ? Math.max(0, change.from - 1) : change.to % 1440;
+  }
+  minute = scrub.valueAsNumber;
+  const at = warmthAt(schedule,minute,settings);
+  $("time").textContent = minuteClock(minute);
+  $("phase").textContent = at.phase;
+  $("base").textContent = at.base + "%";
+  $("boost").textContent = "+" + at.amplifier + "%";
+  $("total").textContent = at.strength;
+  scrub.setAttribute("aria-valuetext",minuteClock(minute) + ", " + at.phase + ", warmth " + at.strength);
+  for (const b of jumps) b.setAttribute("aria-pressed", String(b.id === id));
+  if (!plot) return;
+  const marker = $("marker");
+  marker.classList.toggle("night", at.theme === "dark");
+  marker.style.left = "clamp(1px," + (minute/14.4) + "%,calc(100% - 1px))";
+  marker.querySelector("i").style.top = plot.orbit(minute) + "px";
+  marker.querySelector("b").style.top = plot.height(at.strength) + "px";
+}
+
+function refresh() {
+  const day = $("day").value, evening = $("evening").value;
+  const personal = $("timing").value === "personal";
+  const strength = $("strength").valueAsNumber, amplifier = $("amplifier").valueAsNumber;
+  $("personal").hidden = $("peak").disabled = !personal;
+  $("adapt").hidden = personal;
+  $("adapt").textContent = amplifier ? "Learns after three nights in Automatic." : "Uses the midpoint of the night at +0%.";
+  $("strength-value").value = strength + "%";
+  $("amp-value").value = "+" + amplifier + "%";
+  const peakTime = personal ? $("peak").value : null;
+  const hours = {day,evening};
+  const issue = !day || !evening || day === evening ? "Choose different day and evening times." :
+    personal && (!peakTime || peakTime === evening || isDayAt(hours,clockMinutes(peakTime))) ?
+    "Set the peak after evening starts and before day begins." : "";
+  $("issue").textContent = issue ? issue + " The preview shows your last valid schedule." : "";
+  $("save").disabled = !!issue;
+  $("hint").textContent = "";
+  if (issue) return;
+  const warmthDefaults = $("remember").checked ? {strength,amplifier} : undefined;
+  settings = normalizeComfortSettings({...original,day,evening,peakTime,strength,amplifier,warmthDefaults});
+  schedule = scheduleFor(settings);
+  const clock = minuteClock(peakMinute(schedule,settings));
+  $("day-start").textContent = "Day " + day;
+  $("evening-start").textContent = "Evening " + evening;
+  $("peak-start").textContent = "Peak " + clock;
+  if (!personal) $("peak").value = clock;
+  const cap = Math.min(4*strength,amplifier);
+  $("hint").textContent = [
+    cap < amplifier ? "Smart fades limit the amplifier to +" + cap + "% at this strength." : "",
+    strength + amplifier === 500 ? "At full warmth, only red is visible on the display." : "",
+    personal && clock !== peakTime ? "The time change moves today’s peak to " + clock + "." : ""
+  ].filter(Boolean).join(" ");
+  plot = drawSky(canvas,schedule,settings,false);
+  seek(selected);
+}
+function reset() {
+  form.reset();
+  for (const key of ["day","evening","strength","amplifier"]) $(key).value = original[key];
+  selected = "peak-start";
+  $("saved").textContent = instructions;
+  refresh();
+}
+for (const button of jumps) button.onclick = () => seek(button.id);
+scrub.oninput = () => seek(null);
+$("reset-all").onclick = reset;
+form.oninput = event => {
+  $("saved").textContent = instructions;
+  if (["day","evening","timing","peak"].includes(event.target.id)) selected = "peak-start";
+  refresh();
+};
+form.onsubmit = event => {
+  event.preventDefault();
+  refresh();
+  if ($("save").disabled) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(settings,null,2)], {type:"application/json"}));
+  link.download = "Desktop Comfort schedule.json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  $("saved").textContent = "On a new PC, choose Schedule → Open backup and select Desktop Comfort schedule.json.";
+};
+new ResizeObserver(refresh).observe(canvas);
+reset();
+</script>
+</body>
+</html>

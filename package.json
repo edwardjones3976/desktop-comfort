@@ -1,1 +1,1 @@
-{ "name": "desktop-comfort", "private": true, "type": "module", "scripts": { "test": "node --test schedule.test.mjs" } }
+{ "name": "desktop-comfort", "private": true, "type": "module", "scripts": { "test": "node --test schedule.test.mjs tests/setup.test.mjs" } }
