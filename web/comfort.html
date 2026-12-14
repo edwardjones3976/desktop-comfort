@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=6">
-  <script src="/comfort.js?v=7" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=8">
+  <script src="/comfort.js?v=8" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -14,6 +14,15 @@
   <header class="comfort-header">
     <img src="sunset.png" width="44" height="44" alt="">
     <div><h1>Desktop Comfort</h1><p id="comfort-status" role="status">Connecting…</p></div>
+    <div class="tint-actions">
+      <button id="pause-tint" type="button" aria-expanded="false" aria-controls="pause-options" disabled>Pause tint</button>
+      <div id="pause-options" role="group" aria-label="Pause tint for" hidden>
+        <button type="button" data-duration="15">15 minutes</button>
+        <button type="button" data-duration="60">1 hour</button>
+        <button type="button" data-duration="day" id="pause-day">Until day start</button>
+      </div>
+      <button id="resume-tint" type="button" hidden>Resume tint</button>
+    </div>
     <label class="comfort-toggle"><span id="comfort-enabled-label">Off</span><input id="comfort-enabled" type="checkbox" role="switch" aria-label="Desktop Comfort" disabled><span class="comfort-switch" aria-hidden="true"></span></label>
   </header>
   <section class="comfort-timeline" aria-label="24-hour lighting">

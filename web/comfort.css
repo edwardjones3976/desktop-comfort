@@ -108,7 +108,21 @@
 
 .comfort-page .comfort-header {justify-content:flex-start;gap:14px;padding:20px 2px}
 .comfort-header img {border-radius:13px}
-.comfort-header .comfort-toggle {margin-left:auto}
+.tint-actions {position:relative;margin-left:auto}
+.comfort-page .tint-actions button {display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 12px;border-radius:9px;font-size:14px;font-weight:600;white-space:nowrap}
+#pause-tint::before {content:"";height:11px;border-inline:3px solid;width:3px}
+#resume-tint {background:var(--selected);color:var(--link)}
+#resume-tint::before {content:"";border-block:6px solid transparent;border-left:9px solid}
+#pause-options {position:absolute;top:calc(100% + 6px);right:0;z-index:3;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #10102a30}
+#pause-options button {border-color:transparent;min-width:158px;width:100%;font-weight:400}
+@media(max-width:560px){
+ .comfort-page .comfort-header:has(.tint-actions) {flex-wrap:wrap;column-gap:9px;row-gap:8px}
+ .tint-actions {order:1;flex-basis:100%;margin:0}
+ .comfort-header .comfort-toggle {margin-left:auto}
+ #pause-options {left:0;right:auto}
+ .comfort-header>div:not(.tint-actions) {min-width:0;flex:1}
+ .comfort-page .comfort-header h1 {font-size:19px}
+}
 .comfort-page h1 {font-size:23px;margin:0}
 .comfort-page .comfort-header p {margin:0}
 .comfort-page .comfort-timeline {

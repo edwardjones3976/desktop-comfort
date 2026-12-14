@@ -22,9 +22,11 @@ export function validZone(zone) {
   if (typeof zone !== "string" || !zone || zone.length > 80) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
 }
-function zonedParts(now, zone) {
-  return Object.fromEntries(new Intl.DateTimeFormat("en", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" })
-    .formatToParts(now).map(({ type, value }) => [type, Number(value)]));
+function zoneClock(zone) {
+  return new Intl.DateTimeFormat("en", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" });
+}
+function zonedParts(now, zone, clock = zoneClock(zone)) {
+  return Object.fromEntries(clock.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
 }
 export function scheduleFor(settings, now = new Date()) {
   const zone = settings.zone || localZone;
@@ -46,6 +48,23 @@ export function scheduleFor(settings, now = new Date()) {
   const day = eventClock(noon - delta, settings.dayOffset), evening = eventClock(noon + delta, settings.eveningOffset);
   return day === evening ? { ...result, fallback: true } : { ...result, day, evening };
 }
+// Resolve once when the user pauses. Walk real minutes so a missing wall time
+// ends at the first valid minute and a repeated hour never extends the pause.
+export function nextDayStart(settings, now) {
+  let schedule = scheduleFor(settings, now);
+  const date = schedule.date + Number(schedule.minute >= clockMinutes(schedule.day));
+  const clock = zoneClock(schedule.zone);
+  const first = Math.floor(now.getTime() / 60000) + 1;
+  for (let minute = first; minute < first + 27 * 60; minute++) {
+    const instant = minute * 60000;
+    const p = zonedParts(instant, schedule.zone, clock);
+    if (Date.UTC(p.year, p.month - 1, p.day) / 86400000 < date) continue;
+    if (schedule.date !== date) schedule = scheduleFor(settings, new Date(instant));
+    if (p.hour * 60 + p.minute >= clockMinutes(schedule.day)) return instant;
+  }
+  throw new Error("Day start unavailable. Choose a shorter pause.");
+}
+
 export function isDayAt({ day, evening }, minute) {
   const start = clockMinutes(day), end = clockMinutes(evening);
   return start < end ? minute >= start && minute < end : minute >= start || minute < end;

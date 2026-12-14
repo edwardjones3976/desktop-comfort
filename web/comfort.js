@@ -1,4 +1,4 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=6";
+import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=8";
 import {drawSky} from "./sky.js?v=6";
 
 
@@ -8,6 +8,7 @@ const amplifier = $("comfort-amplifier");
 let warmth = strength.valueAsNumber, boost = 0;
 const timing=$("comfort-timing"), peak=$("comfort-peak");
 const demo=$("demo-screen");
+const pauseTint=$("pause-tint"), resumeTint=$("resume-tint"), pauseOptions=$("pause-options");
 const useWarmth=$("use-warmth"), restoreWarmth=$("restore-warmth");
 let onScreen=false, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
@@ -99,7 +100,7 @@ function renderTimelineMinute() {
   const offset=scrubbing ? 0 : new Date().getUTCSeconds()/60;
   point=warmthAt(timelineSchedule,minute+offset,prefs);
   const previewing=scrubbing || dirtySchedule;
-  $("clock-view").textContent=previewing ? "Schedule preview" : state.settings.override ? "Automatic schedule" : "Today";
+  $("clock-view").textContent=previewing ? "Schedule preview" : state.settings.override || state.settings.pauseUntil ? "Automatic schedule" : "Today";
   $("comfort-scrub-label").value=clock;
   $("strength-view").textContent=point.phase+" · Warmth "+point.strength;
   scrub.setAttribute("aria-valuetext",clock+" "+$("strength-view").textContent);
@@ -163,6 +164,8 @@ function preview() {
 function controls() {
   const blocked = !state || busy || state.busy || uncertain;
   $("comfort-enabled").disabled = blocked;
+  pauseTint.disabled = resumeTint.disabled = blocked || !state?.settings.enabled || onScreen || adjusting;
+  if (pauseTint.disabled || pauseTint.hidden) showPauses(false);
   modes.forEach((input) => { input.disabled = blocked || !state?.settings.enabled; });
   useWarmth.disabled = blocked || strengthDirty || !state?.settings.enabled;
   restoreWarmth.disabled = blocked || strengthDirty || dirtySchedule || (state.atDefaults && !state.canUndo);
@@ -214,12 +217,10 @@ function render(result) {
   $("comfort-enabled").checked = s.enabled;
   $("comfort-enabled-label").textContent = s.enabled ? "On" : "Off";
   modes.forEach((input) => { input.checked = input.value === (s.override || "resume"); });
-  const applied = result.applied;
-  const confirmed = applied?.verifiedAt && !result.problem && !result.pendingReason;
-  $("comfort-status").textContent = confirmed && s.enabled
-    ? (applied.theme === "dark" ? "Dark" : "Light") + " · " +
-      (Number.isInteger(applied.strength) ? "Warmth " + applied.strength : "Tint unverified")
-    : !s.enabled && !result.problem ? "Off" : result.status;
+  $("comfort-status").textContent = displayStatus(result);
+  pauseTint.hidden = !!s.pauseUntil;
+  resumeTint.hidden = !s.pauseUntil;
+  $("pause-day").textContent = dayLabel(result);
   $("appearance-note").textContent = s.override ? "Manual override" : "";
   restoreWarmth.textContent = result.canUndo ? "Undo restore" : "Restore defaults";
   restoreWarmth.title = result.canUndo ? "Restore your previous levels, mode and fades"
@@ -244,7 +245,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=7";
+import { createComfortController } from "./controller.js?v=8";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -286,9 +287,36 @@ demo.onclick=()=>{
     demoTimer=setTimeout(()=>stopDemo(),30000);
   }catch(e){$("demo-notice").textContent=e.message;}
 };
-window.addEventListener("blur",()=>stopDemo());
+function showPauses(open) {
+  pauseOptions.hidden = !open;
+  pauseTint.setAttribute("aria-expanded", String(open));
+}
+pauseTint.onclick = () => showPauses(pauseOptions.hidden);
+window.pauseTint = duration => {
+  showPauses(false);
+  return apply(duration == null ? { action: "resumeTint" } : { action: "pauseTint", duration });
+};
+async function changePause(duration) {
+  await window.pauseTint(duration);
+  (resumeTint.hidden ? pauseTint : resumeTint).focus({ preventScroll: true });
+}
+resumeTint.onclick = () => void changePause();
+for (const choice of pauseOptions.querySelectorAll("button")) {
+  const value = choice.dataset.duration;
+  choice.onclick = () => void changePause(value === "day" ? value : Number(value));
+}
+function dismissPauses(event) {
+  if (!pauseOptions.hidden && !event.target.closest(".tint-actions")) showPauses(false);
+}
+document.addEventListener("pointerdown", dismissPauses);
+document.addEventListener("focusin", dismissPauses);
+window.addEventListener("blur", () => { showPauses(false); stopDemo(); });
 window.addEventListener("pagehide",()=>stopDemo());
-window.addEventListener("keydown",e=>{if(e.key==="Escape")setPlayback(false,true);});
+window.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (pauseOptions.hidden) setPlayback(false, true);
+  else { showPauses(false); pauseTint.focus(); }
+});
 const engine=createComfortController({
  learnedPeak:s=>historyFor(s).peak,
  read:()=>JSON.parse(host.Read()),
@@ -296,9 +324,9 @@ const engine=createComfortController({
  capture:()=>({foreground:{pid:host.Active()?1:0}}),
  warmth:()=>{const strength=host.Warmth();return {active:strength>0,strength}},
  async setWarmth(value, previous) {
-   // Ease larger automatic corrections after a resume or a changed schedule.
+   // Ease back from a tint pause or a large change to the schedule.
    // Small steps, manual presets and releasing the tint stay immediate.
-   if (previous && Math.abs(value-previous)>8) {
+   if (previous != null && Math.abs(value-previous)>8 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
      const start=performance.now();
      let last=previous;
      adjusting=true;
@@ -321,10 +349,29 @@ const engine=createComfortController({
  setTheme:v=>host.Theme(v||""),
  audit:()=>{}
 });
+function dayLabel({settings, schedule}) {
+  return settings.scheduleMode === "solar" && !settings.dayOffset && !schedule.fallback
+    ? "Until sunrise" : "Until day start";
+}
+
+function displayStatus({settings, schedule, applied, status, problem, pendingReason}) {
+  if (problem || pendingReason) return status;
+  if (!settings.enabled) return "Off";
+  if (!applied.verifiedAt) return status;
+  if (settings.pauseUntil) {
+    const time = new Intl.DateTimeFormat("en", { timeZone: schedule.zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    return "Tint paused until " + time.format(settings.pauseUntil);
+  }
+  const theme = applied.theme === "dark" ? "Dark" : "Light";
+  return theme + " · " + (Number.isInteger(applied.strength) ? "Warmth " + applied.strength : "Tint unverified");
+}
+
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- host.Report(JSON.stringify({timeline:6,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
- chrome.webview.postMessage(status);
+ const {enabled, override, pauseUntil} = s.settings;
+ const mode = enabled ? override || "resume" : "off";
+ host.Report(JSON.stringify({timeline:8,preset,status,problem,warmthActive,applied,requested,mode,pauseUntil,at:new Date()}));
+ chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s)].join("\n"));
  return s;
 }
 async function request(body){

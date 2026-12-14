@@ -499,3 +499,86 @@ test("A clock change never reports a new tint as applied before the scheduler ca
   assert.equal(updated.applied.strength, pending.requested.strength);
   assert.match(updated.status, /applied/i);
 });
+
+test("A tint pause leaves the theme, manual peak and schedule intact across restarts", async () => {
+  let clock = at(22);
+  const f = fixture({ enabled: true, strength: 100, amplifier: 400, override: "dark", peakTime: "04:45" });
+  const deps = { ...f.deps, now: () => clock };
+  const ctl = createComfortController(deps);
+  await ctl.tick();
+  const before = (await ctl.get()).settings;
+  const paused = await ctl.set({ action: "pauseTint", duration: 15 });
+  assert.equal(paused.status, "Tint paused");
+  assert.deepEqual(paused.settings, { ...before, pauseUntil: +at(22, 15) });
+  assert.equal(paused.applied.strength, 0);
+  assert.deepEqual(f.calls, [["theme", "dark"], ["warmth", 500], ["warmth", 0]]);
+  const restarted = createComfortController(deps);
+  clock = new Date(+at(22, 15) - 1);
+  await restarted.tick();
+  assert.equal((await restarted.get()).applied.strength, 0);
+  clock = at(22, 15);
+  await restarted.tick();
+  const after = await restarted.get();
+  assert.deepEqual(after.settings, before);
+  assert.equal(after.applied.strength, 500);
+});
+
+test("Theme boundaries still apply while paused and resuming uses the current curve", async () => {
+  let clock = at(19, 55);
+  const f = fixture({ enabled: true, strength: 80, dayStrength: 10, fade: 60 });
+  const ctl = createComfortController({ ...f.deps, now: () => clock });
+  await ctl.tick();
+  await ctl.set({ action: "pauseTint", duration: 60 });
+  clock = at(20, 30);
+  await ctl.tick();
+  assert.equal((await ctl.get()).applied.theme, "dark");
+  const edit = await ctl.set({ action: "strength", strength: 90 });
+  assert.equal(edit.applied.strength, 0);
+  const resumed = await ctl.set({ action: "resumeTint" });
+  assert.equal(resumed.applied.strength, 50); // Halfway from 10 to 90.
+  assert.equal(resumed.settings.override, null);
+  assert.equal(resumed.settings.pauseUntil, undefined);
+});
+
+test("Until day start uses the next local sunrise, offsets and daylight-saving rules", () => {
+  const profile = { ...comfortDefaults, enabled: true, zone: "America/Los_Angeles" };
+  const until = (instant, extra) => comfortSettingsForAction({ ...profile, ...extra },
+    { action: "pauseTint", duration: "day" }, new Date(instant)).pauseUntil;
+  assert.equal(until("2026-03-08T07:55Z"), Date.parse("2026-03-08T14:00Z"));
+  assert.equal(until("2026-03-08T09:40Z", { day: "02:30" }), Date.parse("2026-03-08T10:00Z"));
+  assert.equal(until("2026-11-01T07:55Z", { day: "01:30" }), Date.parse("2026-11-01T08:30Z"));
+  const solar = { ...profile, scheduleMode: "solar", latitude: 34, longitude: -118, dayOffset: 25 };
+  const sunrise = until("2026-03-08T03:00Z", solar);
+  const dawn = scheduleFor(solar, new Date("2026-03-08T19:00Z"));
+  assert.equal(sunrise, Date.parse("2026-03-08T07:00Z") + clockMinutes(dawn.day) * 60000);
+});
+
+test("Invalid pauses fail closed and an explicit appearance change ends the pause", () => {
+  const s = { ...comfortDefaults, enabled: true };
+  const pause = duration => comfortSettingsForAction(s, { action: "pauseTint", duration });
+  for (const x of [null, 0, -1, 16, "60", 9999]) assert.throws(() => pause(x));
+  const held = pause(60);
+  for (const action of ["light","dark","resume","off"]) {
+    assert.equal(comfortSettingsForAction(held, { action }).pauseUntil, undefined);
+  }
+  for (const pauseUntil of [0, Infinity, Date.now() + 48 * 3600000, "tomorrow"]) {
+    assert.equal(normalizeComfortSettings({ ...s, pauseUntil }).pauseUntil, undefined);
+  }
+});
+
+test("A pause ending during a fade catches the next level without waiting for another tick", async () => {
+  let clock = at(20, 29);
+  const f = fixture({ enabled: true, strength: 100, fade: 60 });
+  const ctl = createComfortController({
+    ...f.deps, now: () => clock,
+    setWarmth: async (value, from) => {
+      await f.deps.setWarmth(value);
+      if (from === 0) clock = at(20, 30);
+    }
+  });
+  await ctl.set({ action: "pauseTint", duration: 15 });
+  const { requested, applied, pendingReason } = await ctl.set({ action: "resumeTint" });
+  assert.equal(requested.strength, 50);
+  assert.equal(applied.strength, 50);
+  assert.equal(pendingReason, null);
+});

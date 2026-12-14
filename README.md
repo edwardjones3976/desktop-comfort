@@ -17,6 +17,14 @@ Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or sol
 
 Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases the display effect. To disable automatic launch, remove its shortcut from the current user's Startup folder.
 
+## Pause tint
+
+Select **Pause tint** at the top of the window or right-click the tray icon. Choose **15 minutes**, **1 hour**, or **Until sunrise**. With fixed hours, a sunrise offset, or fallback hours, the last option follows the next scheduled day start.
+
+The pause removes Desktop Comfort’s tint while your Windows theme continues to follow the selected mode. The header and tray tooltip show when the tint returns. The timeline still previews the schedule. A pause survives an app restart and keeps its original deadline.
+
+Choose **Resume tint** to return early. Automatic uses the current point on the curve. Manual Evening returns to the saved slider levels. Changing appearance mode or turning the app off cancels the pause.
+
 ## Warmth controls
 
 **Automatic** follows the schedule. The sliders show your saved peak settings. The timeline meters show the levels at the selected time. Playing or dragging the timeline leaves the sliders alone.

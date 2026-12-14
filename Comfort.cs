@@ -124,6 +124,9 @@ public class Display {
 class Comfort:Form{
  WebView2 web=new WebView2(); NotifyIcon tray=new NotifyIcon();
  Display display=new Display();Timer timer=new Timer();
+ readonly ToolStripMenuItem pauseTint=new ToolStripMenuItem("Pause tint");
+ readonly ToolStripMenuItem resumeTint=new ToolStripMenuItem("Resume tint");
+ long pauseUntil;
  bool quitting,ready;
  const string url="https://comfort.local/comfort.html";
  static System.Threading.EventWaitHandle wake;
@@ -161,8 +164,17 @@ class Comfort:Form{
   var menu=tray.ContextMenuStrip.Items;
   menu.Add("Open Desktop Comfort",null,(s,e)=>Open());
   menu.Add(new ToolStripSeparator());
+  pauseTint.Enabled=false;
+  pauseTint.DropDownItems.Add("15 minutes",null,(s,e)=>Run("window.pauseTint(15)"));
+  pauseTint.DropDownItems.Add("1 hour",null,(s,e)=>Run("window.pauseTint(60)"));
+  pauseTint.DropDownItems.Add("Until day start",null,(s,e)=>Run("window.pauseTint('day')"));
+  resumeTint.Available=false;
+  resumeTint.Click+=(s,e)=>Run("window.pauseTint()");
+  menu.Add(pauseTint);
+  menu.Add(resumeTint);
+  menu.Add(new ToolStripSeparator());
   foreach(string a in new[]{"resume","light","dark","off"}){
-   menu.Add(a=="resume"?"Automatic":a=="light"?"Day":a=="dark"?"Evening":"Turn off",null,(s,e)=>Run("window.choose('"+a+"')"));
+   menu.Add(a=="resume"?"Automatic":a=="light"?"Day":a=="dark"?"Evening":"Turn off",null,(s,e)=>Run("window.choose('"+a+"')")).Name=a;
   }
   menu.Add(new ToolStripSeparator());
   menu.Add("Quit Desktop Comfort",null,(s,e)=>{quitting=true;Close();});
@@ -176,10 +188,27 @@ class Comfort:Form{
   timer.Interval=500;timer.Tick+=(s,e)=>{
    if(display.Expired())display.EndDemo();
    if(wake.WaitOne(0))Open();
-   if(++count%30==0)Run("window.tick()");
+   bool expired=pauseUntil>0 && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()>=pauseUntil;
+   if(expired)pauseUntil=0;
+   if(++count%30==0 || expired)Run("window.tick()");
   };timer.Start();
  }
  async void Run(string js){if(ready)try{await web.ExecuteScriptAsync(js);}catch(Exception e){Log(e);}}
+ void UpdateTray(string message){
+  // The web view sends the status, active mode, pause deadline and daylight label.
+  string[] fields=message.Split('\n');
+  string tip=Text+" • "+fields[0];
+  tray.Text=tip.Substring(0,Math.Min(63,tip.Length));
+  if(fields.Length!=4)return;
+  bool paused=long.TryParse(fields[2],out pauseUntil) && pauseUntil>0;
+  resumeTint.Available=paused;
+  pauseTint.Available=!paused;
+  pauseTint.Enabled=fields[1]!="off";
+  pauseTint.DropDownItems[2].Text=fields[3];
+  foreach(ToolStripItem item in tray.ContextMenuStrip.Items){
+   if(item is ToolStripMenuItem mode && mode.Name!="")mode.Checked=mode.Name==fields[1];
+  }
+ }
  async internal void StartWeb(){
   try{
    var env=await CoreWebView2Environment.CreateAsync(null,Path.GetFullPath("profile"));
@@ -201,7 +230,7 @@ class Comfort:Form{
    c.Settings.AreDefaultContextMenusEnabled=false;
    c.AddHostObjectToScript("display",display);
    c.NavigationCompleted+=(s,e)=>{if(e.NavigationId==pageNavigation)ready=e.IsSuccess;};
-   c.WebMessageReceived+=(s,e)=>{string t=Text+" • "+e.TryGetWebMessageAsString();tray.Text=t.Substring(0,Math.Min(63,t.Length));};
+   c.WebMessageReceived+=(s,e)=>UpdateTray(e.TryGetWebMessageAsString());
    c.Navigate(url);
   }catch(Exception e){Log(e);tray.Text="Desktop Comfort • WebView2 unavailable";}
  }
