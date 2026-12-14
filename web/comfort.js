@@ -1,5 +1,5 @@
-import { clockMinutes, advancePreview, nextChange, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=10";
-import {drawSky} from "./sky.js?v=10";
+import { clockMinutes, advancePreview, nextChange, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=11";
+import {drawSky} from "./sky.js?v=11";
 
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,8 @@ const timing=$("comfort-timing"), peak=$("comfort-peak");
 const demo=$("demo-screen"), testWarmth=$("test-warmth");
 const pauseTint=$("pause-tint"), resumeTint=$("resume-tint"), pauseOptions=$("pause-options");
 const useWarmth=$("use-warmth"), restoreWarmth=$("restore-warmth");
+const returnTimer=$("return-timer");
+let returnTimeout;
 let onScreen=null, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
 let state = null, busy = false, uncertain = false, savedSchedule, dirtySchedule = false;
@@ -106,7 +108,9 @@ function timeline() {
     : (boost || smartFade(prefs)) && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak adjusted to "+peakClock+"." : "";
   renderTimelineMinute();
   const next = nextChange(saved);
-  $("comfort-next").textContent=!state.settings.enabled ? "Off" : state.settings.override ? "Manual" :
+  $("comfort-next").textContent=!state.settings.enabled ? "Off" :
+    state.settings.overrideUntil ? "Automatic at " + deadlineClock(state.settings.overrideUntil, saved) :
+    state.settings.override ? "Manual" :
     (next.name==="Day"?"Light":"Dark")+(next.tomorrow?" tomorrow at ":" at ")+next.time;
 }
 new ResizeObserver(()=>timeline()).observe(canvas);
@@ -118,7 +122,8 @@ function renderTimelineMinute() {
   const offset=scrubbing ? 0 : new Date().getUTCSeconds()/60;
   point=warmthAt(timelineSchedule,minute+offset,prefs);
   const previewing=scrubbing || dirtySchedule;
-  const label = previewing ? "Preview" : state.settings.override || state.settings.pauseUntil ? "Automatic schedule" : "";
+  const label = previewing ? "Preview" : !state.settings.enabled || state.settings.override ||
+    state.settings.pauseUntil || state.problem || state.pendingReason ? "Schedule" : "";
   const change = timelineSchedule.change;
   const repeated = change && minute >= change.to && minute < change.from;
   const context = repeated ? (timelineSchedule.secondHour ? "Second hour" : "First hour") : label;
@@ -188,6 +193,7 @@ function controls() {
   $("comfort-enabled").disabled = blocked;
   pauseTint.disabled = resumeTint.disabled = blocked || !state?.settings.enabled || onScreen || adjusting;
   if (pauseTint.disabled || pauseTint.hidden) showPauses(false);
+  returnTimer.disabled = blocked || !state?.settings.override || strengthDirty || adjusting || !!onScreen;
   modes.forEach((input) => { input.disabled = blocked || !state?.settings.enabled; });
   useWarmth.disabled = blocked || strengthDirty || !state?.settings.enabled || !!onScreen;
   testWarmth.disabled = onScreen !== testWarmth && (blocked || adjusting || strengthDirty || !!onScreen);
@@ -244,7 +250,18 @@ function render(result) {
   pauseTint.hidden = !!s.pauseUntil;
   resumeTint.hidden = !s.pauseUntil;
   $("pause-day").textContent = dayLabel(result);
-  $("appearance-note").textContent = s.override ? "Manual override" : "";
+  $("return-row").hidden = !s.enabled || !s.override;
+  if (s.override) {
+    const next = nextChange(result.schedule);
+    $("return-next").textContent = "Next change · " + next.time;
+    $("return-scheduled").hidden = !s.overrideUntil;
+    if (s.overrideUntil) {
+      const end = scheduleFor(s, new Date(s.overrideUntil));
+      $("return-scheduled").textContent = (end.date > result.schedule.date ? "Tomorrow at " : "Today at ") +
+        deadlineClock(s.overrideUntil, result.schedule);
+    }
+    returnTimer.value = s.overrideUntil ? "scheduled" : "manual";
+  }
   restoreWarmth.textContent = result.canUndo ? "Undo restore" : "Restore defaults";
   restoreWarmth.title = result.canUndo ? "Restore your previous levels, mode and fades"
     : "Automatic · Smart fades · " + result.defaults.strength + "% and +" + result.defaults.amplifier + "%";
@@ -268,7 +285,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=10";
+import { createComfortController } from "./controller.js?v=11";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -296,6 +313,7 @@ function stopDemo(message = "") {
   button.setAttribute("aria-pressed", "false");
   $(quick ? "test-note" : "demo-notice").textContent = message;
   applyPreviewTint(point.strength);
+  $("comfort-status").textContent = displayStatus(state);
   controls();
 }
 function finishDemo() {
@@ -321,6 +339,7 @@ function startDemo(button) {
     if (quick) host.TestWarmth(warmth + boost);
     else host.BeginDemo(point.strength);
     onScreen = button;
+    $("comfort-status").textContent = quick ? "Screen test · Warmth " + (warmth + boost) : "Screen preview";
     controls();
     button.setAttribute("aria-pressed", "true");
     notice.textContent = (quick ? "Testing warmth " + (warmth + boost) : "Screen preview") + " · Esc to restore";
@@ -347,6 +366,10 @@ async function changePause(duration) {
   (resumeTint.hidden ? pauseTint : resumeTint).focus({ preventScroll: true });
 }
 resumeTint.onclick = () => void changePause();
+returnTimer.onchange = () => {
+  const value = returnTimer.value;
+  void apply({action:"returnTimer", duration: value === "15" || value === "60" ? Number(value) : value});
+};
 for (const choice of pauseOptions.querySelectorAll("button")) {
   const value = choice.dataset.duration;
   choice.onclick = () => void changePause(value === "day" ? value : Number(value));
@@ -371,8 +394,7 @@ const engine=createComfortController({
  capture:()=>({foreground:{pid:host.Active()?1:0}}),
  warmth:()=>{const strength=host.Warmth();return {active:strength>0,strength}},
  async setWarmth(value, previous) {
-   // Ease back from a tint pause or a large change to the schedule.
-   // Small steps, manual presets and releasing the tint stay immediate.
+   // Ease large automatic changes and returns from a pause or timed hold.
    if (previous != null && Math.abs(value-previous)>8 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
      const start=performance.now();
      let last=previous;
@@ -401,23 +423,34 @@ function dayLabel({settings, schedule}) {
     ? "Until sunrise" : "Until day start";
 }
 
+function deadlineClock(value, schedule) {
+  const c = schedule.change;
+  const repeat = c && (c.from - c.to) * 60000;
+  const repeated = c && value >= c.instant - repeat && value < c.instant + repeat;
+  return new Intl.DateTimeFormat("en", { timeZone: schedule.zone, hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23", timeZoneName: repeated ? "short" : undefined }).format(value);
+}
+
 function displayStatus({settings, schedule, applied, status, problem, pendingReason}) {
   if (problem || pendingReason) return status;
   if (!settings.enabled) return "Off";
   if (!applied.verifiedAt) return status;
-  if (settings.pauseUntil) {
-    const time = new Intl.DateTimeFormat("en", { timeZone: schedule.zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    return "Tint paused until " + time.format(settings.pauseUntil);
+  if (settings.pauseUntil) return "Tint paused until " + deadlineClock(settings.pauseUntil, schedule);
+  let theme = applied.theme === "dark" ? "Dark" : "Light";
+  if (settings.override) {
+    const mode = settings.override === "dark" ? "Evening" : "Day";
+    theme = settings.overrideUntil ? mode + " until " + deadlineClock(settings.overrideUntil, schedule) : "Manual " + mode;
   }
-  const theme = applied.theme === "dark" ? "Dark" : "Light";
   return theme + " · " + (Number.isInteger(applied.strength) ? "Warmth " + applied.strength : "Tint unverified");
 }
 
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- const {enabled, override, pauseUntil} = s.settings;
+ const {enabled, override, overrideUntil, pauseUntil} = s.settings;
+ clearTimeout(returnTimeout);
+ if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
  const mode = enabled ? override || "resume" : "off";
- host.Report(JSON.stringify({timeline:9,preset,status,problem,warmthActive,applied,requested,mode,pauseUntil,at:new Date()}));
+ host.Report(JSON.stringify({timeline:10,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s)].join("\n"));
  return s;
 }

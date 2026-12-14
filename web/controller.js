@@ -1,5 +1,5 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone, nextDayStart } from "./comfort-model.js?v=10";
+import { scheduledLight, isDayAt, scheduleFor, validZone, nextDayStart, nextChangeTime, manualMode } from "./comfort-model.js?v=11";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;
@@ -8,8 +8,8 @@ const validAmplifier = n => Number.isInteger(n) && n >= 0 && n <= 400;
 const validFade = n => n === "smart" || [0, 15, 30, 60, 90, 120].includes(n);
 const smartFades = { fade: "smart", morningFade: "smart" };
 const factoryWarmth = { strength: comfortDefaults.strength, amplifier: 0 };
-function warmthProfile({ strength, amplifier = 0, fade, morningFade, override }) {
-  return { strength, amplifier, fade, morningFade, override };
+function warmthProfile({ strength, amplifier = 0, fade, morningFade, override, overrideUntil }) {
+  return { strength, amplifier, fade, morningFade, override, ...(overrideUntil && { overrideUntil }) };
 }
 function defaultProfile(s) {
   return { ...(s.warmthDefaults || factoryWarmth), ...smartFades, override: null };
@@ -40,6 +40,7 @@ export function normalizeComfortSettings(saved, now = new Date()) {
   if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
     return { ...comfortDefaults, ...factoryWarmth, ...smartFades };
   }
+  const override = manualMode(saved, now);
   const defaults = saved.warmthDefaults;
   const until = saved.pauseUntil;
   const paused = saved.enabled === true && Number.isSafeInteger(until)
@@ -48,18 +49,19 @@ export function normalizeComfortSettings(saved, now = new Date()) {
   return { ...(paused && { pauseUntil: until }), ...(personal && { warmthDefaults: { strength: defaults.strength, amplifier: defaults.amplifier } }),
     enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
     amplifier: validAmplifier(saved.amplifier) ? saved.amplifier : Math.max(0, saved.strength - 100),
-    override: ["light", "dark"].includes(saved.override) ? saved.override : null, ...scheduleOptions(saved) };
+    override, ...(override && saved.overrideUntil && { overrideUntil: saved.overrideUntil }), ...scheduleOptions(saved) };
 }
 
 export function desktopComfortPreset(settings, now = new Date()) {
   if (!settings.enabled) return null;
-  if (settings.override) return settings.override;
+  const manual = manualMode(settings, now);
+  if (manual) return manual;
   const schedule = scheduleFor(settings, now);
   return isDayAt(schedule, schedule.minute) ? "light" : "dark";
 }
 
 export function comfortSettingsForAction(previous, body, now = new Date()) {
-  if (!body || !["save", "enable", "strength", "light", "dark", "resume", "off", "pauseTint", "resumeTint"].includes(body.action)) {
+  if (!body || !["save", "enable", "strength", "light", "dark", "resume", "off", "pauseTint", "resumeTint", "returnTimer"].includes(body.action)) {
     throw new Error("Choose a Desktop Comfort action.");
   }
   if (body.action === "save") {
@@ -87,14 +89,25 @@ export function comfortSettingsForAction(previous, body, now = new Date()) {
       throw new Error("Check the amplifier and total warmth.");
     return { ...previous, strength: body.strength, amplifier };
   }
-  const { pauseUntil, ...active } = previous;
+  const { overrideUntil, ...untimed } = previous;
+  if (body.action === "returnTimer") {
+    if (!previous.enabled || !manualMode(previous, now)) throw new Error("Select Day or Evening first.");
+    if (body.duration === "manual") return untimed;
+    if (![15, 60, "next"].includes(body.duration)) throw new Error("Choose when to return to Automatic.");
+    return { ...untimed, overrideUntil: body.duration === "next" ? nextChangeTime(previous, now)
+      : now.getTime() + body.duration * 60000 };
+  }
+  const { pauseUntil, ...active } = untimed;
   if (body.action === "off") return { ...active, enabled: false, override: null };
   if (body.action === "enable") return { ...active, enabled: true, override: null };
   if (!previous.enabled) throw new Error("Turn on Desktop Comfort first.");
-  if (body.action === "resumeTint") return active;
+  if (body.action === "resumeTint") {
+    const { pauseUntil, ...resumed } = previous;
+    return resumed;
+  }
   if (body.action === "pauseTint") {
     if (![15, 60, "day"].includes(body.duration)) throw new Error("Choose a pause duration.");
-    return { ...active, pauseUntil: body.duration === "day"
+    return { ...previous, pauseUntil: body.duration === "day"
       ? nextDayStart(active, now) : now.getTime() + body.duration * 60000 };
   }
   return { ...active, override: body.action === "resume" ? null : body.action };
@@ -116,15 +129,17 @@ export function createComfortController(deps) {
     if (settings.pauseUntil > date.getTime()) {
       return { theme: desktopComfortPreset(settings, date), strength: 0, paused: true };
     }
-    if (settings.override) return { theme: settings.override,
-      strength: settings.override === "dark" ? Math.min(500, settings.strength + (settings.amplifier || 0)) : 0 };
+    const manual = manualMode(settings, date);
+    if (manual) return { theme: manual, timed: !!settings.overrideUntil,
+      strength: manual === "dark" ? Math.min(500, settings.strength + (settings.amplifier || 0)) : 0 };
     const schedule = scheduleFor(settings, date);
     return scheduledLight(schedule, schedule.minute + date.getUTCSeconds() / 60,
       { ...settings, learnedPeak: deps.learnedPeak?.(schedule) });
   };
-  let tintPaused = false;
+  let tintPaused = false, timedHold = false;
   function confirmed(wanted) {
     tintPaused = !!wanted.paused;
+    timedHold = !!wanted.timed;
     pendingReason = null;
     problem = null;
     status = tintPaused ? "Tint paused" : appliedStatus(wanted);
@@ -165,16 +180,17 @@ export function createComfortController(deps) {
       return;
     }
     pendingReason = "applying";
-    // Release tint first when leaving Evening, including explicit Off.
-    if (!wanted.strength) await deps.setWarmth(0);
+    // Ease both directions on a timed return. Off and explicit pauses still release immediately.
+    const returning = timedHold && !!wanted.phase;
+    let from = returning ? (warm.active ? warm.strength : 0) : null;
+    if (!wanted.strength) await deps.setWarmth(0, from);
     if (wanted.theme !== applied.theme || !applied.verifiedAt) {
       await deps.setTheme(wanted.theme);
       applied = { theme: wanted.theme, strength: wanted.strength ? null : 0, verifiedAt: now().toISOString() };
     }
-    let from = null;
     if (wanted.strength) {
-      const soften = (settings.fade === "smart" || settings.morningFade === "smart") && !settings.override && warm.active;
-      from = tintPaused ? 0 : soften ? warm.strength : null;
+      const soften = (settings.fade === "smart" || settings.morningFade === "smart") && !manualMode(settings, now()) && warm.active;
+      if (!returning) from = tintPaused ? 0 : soften ? warm.strength : null;
       await deps.setWarmth(wanted.strength, from);
     }
     applied = { theme: wanted.theme, strength: wanted.strength, verifiedAt: now().toISOString() };
@@ -200,12 +216,13 @@ export function createComfortController(deps) {
         const previous = await read();
         let settings;
         if (body?.action === "defaults") {
-          settings = { ...previous, ...defaultProfile(previous) };
+          const { overrideUntil, ...untimed } = previous;
+          settings = { ...untimed, ...defaultProfile(previous) };
         } else if (body?.action === "undoDefaults") {
           if (!undoDefaults || !matchesDefaults(previous, defaultProfile(previous))) {
             throw new Error("The warmth settings have changed.");
           }
-          settings = { ...previous, ...undoDefaults };
+          settings = normalizeComfortSettings({ ...previous, ...undoDefaults }, now());
         } else {
           settings = comfortSettingsForAction(previous, body, now());
         }

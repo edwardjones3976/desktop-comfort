@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=10">
-  <script src="/comfort.js?v=10" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=11">
+  <script src="/comfort.js?v=11" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -69,15 +69,22 @@
     <p id="comfort-solar-times"></p>
   </section>
       <section aria-labelledby="appearance-title" class="comfort-section comfort-appearance">
-        <div class="comfort-section-heading"><div><h2 id="appearance-title">Appearance</h2><p id="appearance-note">Day is light. Evening is dark.</p></div></div>
+        <div class="comfort-section-heading"><h2 id="appearance-title">Appearance</h2></div>
         <div class="comfort-section-body">
-          <fieldset class="comfort-segments" aria-describedby="appearance-note"><legend class="sr-only">Appearance</legend>
+          <fieldset class="comfort-segments"><legend class="sr-only">Appearance</legend>
             <label><input type="radio" name="appearance" value="resume" disabled><span>Automatic</span></label>
             <label><input type="radio" name="appearance" value="light" disabled><span>Day</span></label>
             <label><input type="radio" name="appearance" value="dark" disabled><span>Evening</span></label>
           </fieldset>
-
-
+          <label id="return-row" hidden>Return to Automatic
+            <select id="return-timer" disabled>
+              <option value="manual">When I choose</option>
+              <option value="15">In 15 minutes</option>
+              <option value="60">In 1 hour</option>
+              <option value="next" id="return-next">At next change</option>
+              <option value="scheduled" id="return-scheduled" hidden disabled></option>
+            </select>
+          </label>
         </div>
       </section>
       <section id="warmth-panel" aria-labelledby="warmth-title" class="comfort-section">

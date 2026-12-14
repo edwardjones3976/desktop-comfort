@@ -13,9 +13,15 @@ dotnet publish DesktopComfort.csproj -c Release -o "%LOCALAPPDATA%\Programs\Desk
 
 Run the shortcut command once to add Desktop and Start menu entries and a Startup shortcut with `--tray`. Existing shortcuts to a different installation are preserved. Skip the command to run the executable directly without registering startup.
 
-Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or solar times, confirm the time zone and enter local coordinates or use the location button. Save the schedule, then turn it on. Automatic follows the timeline. Day and Evening stay selected until you return to Automatic.
+Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or solar times, confirm the time zone and enter local coordinates or use the location button. Save the schedule, then turn it on. Automatic follows the timeline. Day and Evening stay selected until you return to Automatic or a return timer ends.
 
 Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases the display effect. To disable automatic launch, remove its shortcut from the current user's Startup folder.
+
+## Return to Automatic
+
+Choose **Day** or **Evening** to hold that appearance. Under **Return to Automatic**, keep **When I choose** for a manual hold, or select **In 15 minutes**, **In 1 hour**, or **Next change**. The next change uses the saved schedule and time zone. The header shows the active mode and warmth. The chart continues to show the scheduled values.
+
+A timed hold keeps its original deadline across restarts and schedule edits. At that time the app returns to the current point on the schedule. Pick **Automatic** to return early or **When I choose** to cancel the timer and keep the manual mode. Changing modes or switching off clears the timer. **Pause tint** has its own deadline.
 
 ## Pause tint
 

@@ -651,3 +651,122 @@ test("a personal peak in a repeated hour occurs once and the morning continues",
   assert.equal(warmthAt(second, second.minute, prefs).phase, "Morning");
   assert.equal(advancePreview(second, 89, 5, prefs).hit, false);
 });
+
+test("manual Day returns to the current Smart tint at the original deadline across a restart", async () => {
+  let clock = at(21);
+  const f = fixture({ enabled:true, override:"light", strength:100, amplifier:400,
+    fade:"smart", morningFade:"smart", peakTime:"04:45" });
+  const deps = { ...f.deps, now:() => clock };
+  const ctl = createComfortController(deps);
+  await ctl.tick();
+  const hold = await ctl.set({action:"returnTimer", duration:15});
+  assert.equal(hold.settings.overrideUntil,+at(21,15));
+  assert.equal(hold.applied.strength,0);
+  clock = at(21,5);
+  const edit = await ctl.set({action:"strength",strength:75,amplifier:120});
+  assert.equal(edit.settings.overrideUntil,+at(21,15));
+  const app = createComfortController(deps);
+  clock = new Date(+at(21,15)-1);
+  await app.tick();
+  assert.equal((await app.get()).applied.theme,"light");
+  clock = at(21,15);
+  await app.tick();
+  const after = await app.get();
+  assert.equal(after.settings.override,null);
+  assert.equal(after.settings.overrideUntil,undefined);
+  assert.equal(after.applied.theme,"dark");
+  assert.equal(after.applied.strength,warmthAt(after.schedule,21*60+15,after.settings).strength);
+  assert.deepEqual([after.settings.strength,after.settings.amplifier],[75,120]);
+});
+
+test("tint pause and timed Evening end independently",async()=>{
+  let clock = at(12);
+  const f = fixture({enabled:true,override:"dark",strength:100,amplifier:400});
+  const app = createComfortController({...f.deps, now:()=>clock});
+  await app.tick();
+  const timer = await app.set({action:"returnTimer",duration:15});
+  assert.equal(timer.applied.strength,500);
+  await app.set({action:"pauseTint",duration:60});
+  assert.equal((await app.set({action:"resumeTint"})).settings.overrideUntil,+at(12,15));
+  await app.set({action:"pauseTint",duration:60});
+  clock=at(12,15);
+  await app.tick();
+  const state=await app.get();
+  assert.equal(state.settings.override,null);
+  assert.equal(state.settings.pauseUntil,+at(13));
+  assert.equal(state.applied.theme,"light");
+  assert.equal(state.applied.strength,0);
+});
+
+test("next change follows the next real solar event including a spring clock change",()=>{
+  const p = {...pacific,override:"dark"};
+  const now = new Date("2026-03-08T07:59Z");
+  const hold=comfortSettingsForAction(p,{action:"returnTimer",duration:"next"},now);
+  assert.equal(hold.overrideUntil,Date.parse("2026-03-08T14:14Z"));
+  assert.equal(nextComfortChange(hold,now),"Automatic tomorrow at 07:14");
+  const dawn=new Date(hold.overrideUntil);
+  assert.equal(desktopComfortPreset(hold,dawn),"light");
+  const sunset=comfortSettingsForAction({...p,override:"light"},{action:"returnTimer",duration:"next"},dawn);
+  assert.equal(sunset.overrideUntil,Date.parse("2026-03-09T01:54Z"));
+});
+
+test("choosing an indefinite hold, changing mode or restoring defaults clears the timer",async()=>{
+  const f=fixture({enabled:true,override:"dark"});
+  const app=f.controller;
+  const timer=await app.set({action:"returnTimer",duration:60});
+  assert.equal(timer.settings.overrideUntil,+at(22));
+  assert.equal((await app.set({action:"defaults"})).settings.overrideUntil,undefined);
+  const undo=await app.set({action:"undoDefaults"});
+  assert.deepEqual(undo.settings,timer.settings);
+  const held=await app.set({action:"returnTimer",duration:"manual"});
+  assert.equal(held.settings.overrideUntil,undefined);
+  assert.equal(held.settings.override,"dark");
+  for(const action of ["resume","light","dark","off"]) {
+    assert.equal(comfortSettingsForAction(timer.settings,{action},at(21)).overrideUntil,undefined);
+  }
+});
+
+test("invalid timers cannot create a permanent manual mode",()=>{
+  const p={...comfortDefaults,enabled:true,override:"dark"};
+  const body={action:"returnTimer",duration:15};
+  for(const overrideUntil of [null,0,"later",+at(21),+at(21)+28*3600000]){
+    assert.equal(normalizeComfortSettings({...p,overrideUntil},at(21)).override,null);
+  }
+  assert.throws(()=>comfortSettingsForAction({...p,override:null},body,at(21)));
+  assert.throws(()=>comfortSettingsForAction(p,{...body,duration:500},at(21)));
+});
+
+test("a timed return eases from the applied tint in both directions and never delays Off", async()=>{
+  for (const [mode,hour,from,to] of [["dark",12,500,0],["light",22,0,500]]) {
+    let clock=at(hour);
+    const f=fixture({enabled:true,override:mode,strength:100,amplifier:400,peakTime:"22:15"});
+    const history=[];
+    const app=createComfortController({...f.deps,now:()=>clock,setWarmth:async(v,start)=>{
+      history.push([start,v]);
+      await f.deps.setWarmth(v);
+    }});
+    await app.tick();
+    await app.set({action:"returnTimer",duration:15});
+    clock=at(hour,15);
+    await app.tick();
+    assert.deepEqual(history.at(-1),[from,to]);
+    await app.set({action:"dark"});
+    await app.set({action:"returnTimer",duration:60});
+    await app.set({action:"off"});
+    assert.deepEqual(history.at(-1),[null,0]);
+  }
+});
+
+test("an expiring undo cannot revive a temporary manual setting", async()=>{
+  let clock=at(12);
+  const f=fixture({enabled:true,override:"dark",strength:98,amplifier:321});
+  const app=createComfortController({...f.deps,now:()=>clock});
+  await app.set({action:"returnTimer",duration:15});
+  await app.set({action:"defaults"});
+  clock=at(12,16);
+  const undone=await app.set({action:"undoDefaults"});
+  assert.equal(undone.settings.override,null);
+  assert.equal(undone.settings.overrideUntil,undefined);
+  assert.equal(undone.settings.amplifier,321);
+  assert.equal(undone.applied.theme,"light");
+});

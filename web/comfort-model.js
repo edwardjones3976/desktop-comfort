@@ -1,6 +1,10 @@
 export function nextComfortChange(settings, now = new Date()) {
   if (!settings.enabled) return "Schedule saved. Turn on to follow it.";
-  if (settings.override) return "Paused until you choose Automatic.";
+  if (manualMode(settings, now)) {
+    if (!settings.overrideUntil) return "Paused until you choose Automatic.";
+    const end = scheduleFor(settings, new Date(settings.overrideUntil));
+    return "Automatic " + (end.date > scheduleFor(settings, now).date ? "tomorrow " : "") + "at " + minuteClock(end.minute);
+  }
   const next = nextChange(scheduleFor(settings, now));
   return next.name + (next.tomorrow ? " tomorrow at " : " at ") + next.time;
 }
@@ -94,10 +98,26 @@ export function nextChange(s) {
   const minute = wallMinute(s, Math.min(day, evening));
   return { name: day < evening ? "Day" : "Evening", tomorrow: minute >= 1440, time: minuteClock(minute) };
 }
+function boundaryTime(s, now, boundary) {
+  const remaining = boundary - elapsedMinute(s, s.minute, true);
+  return (Math.floor(+now / 60000) + remaining) * 60000;
+}
 export function nextDayStart(settings, now) {
   const s = scheduleFor(settings, now);
-  const remaining = nextBoundary(s, "day") - elapsedMinute(s, s.minute, true);
-  return (Math.floor(+now / 60000) + remaining) * 60000;
+  return boundaryTime(s, now, nextBoundary(s, "day"));
+}
+export function nextChangeTime(settings, now) {
+  const s = scheduleFor(settings, now);
+  return boundaryTime(s, now, Math.min(nextBoundary(s, "day"), nextBoundary(s, "evening")));
+}
+
+export function manualMode(settings, now) {
+  const { override, overrideUntil } = settings;
+  if (!["light","dark"].includes(override)) return null;
+  if (overrideUntil === undefined) return override;
+  // A broken or expired timer must never become a permanent hold.
+  return Number.isSafeInteger(overrideUntil) && overrideUntil > +now &&
+    overrideUntil <= +now + 27 * 3600000 ? override : null;
 }
 
 export function isDayAt(s, minute) {

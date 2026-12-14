@@ -173,6 +173,8 @@
 .comfort-page .comfort-section button {border-radius:9px}
 .comfort-page #comfort-save:enabled {background:#54309a;border-color:transparent;color:white}
 .comfort-page .comfort-segments {border-radius:10px}
+#return-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin-top:10px;font-size:14px;color:var(--muted)}
+#return-timer {max-width:100%;min-height:36px;padding:5px 9px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px}
 .comfort-page .comfort-preview {margin-top:14px}
 .comfort-page .preview-window {max-width:none;border-radius:10px}
 .comfort-page .preview-content {height:76px}
