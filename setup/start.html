@@ -180,7 +180,7 @@ footer{border-top:1px solid var(--line);margin-top:6px;padding-top:16px;font-siz
     <h2 id="install-title">Windows setup</h2>
     <ol>
       <li>Extract the Windows x64 ZIP into a writable folder. Keep the <b>web</b> folder beside <b>Desktop Comfort.exe</b>.</li>
-      <li>Open <b>Desktop Comfort.exe</b>. On a new installation, go to <b>Schedule → Open backup</b> and choose the schedule you saved here.</li>
+      <li>Open <b>Desktop Comfort.exe</b>. Go to <b>Schedule → Open backup</b> and choose the schedule you saved here.</li>
       <li>Review the hours and levels, select <b>Restore settings</b>, then turn the app on when ready. Closing the window keeps the app in the tray.</li>
     </ol>
     <details><summary>Switch to sunrise and sunset</summary>
@@ -195,6 +195,10 @@ footer{border-top:1px solid var(--line);margin-top:6px;padding-top:16px;font-siz
     </details>
     <details><summary>Launch at sign-in</summary>
       <p>Open Command Prompt in the extracted folder. Run <code>"Desktop Comfort.exe" --shortcuts</code> once to create Desktop, Start menu and Startup shortcuts. To stop automatic launch, remove the Startup shortcut.</p>
+    </details>
+    <details><summary>Move an existing schedule to another PC</summary>
+      <p>Go to <b>Schedule → Save a copy</b> and choose <b>Download copy</b>. The file uses fixed hours in local time. Select <b>Include location and time zone</b> to keep solar timing and coordinates. History and timers stay on this PC.</p>
+      <p>On the other PC choose <b>Open backup</b>. Review the changes before restoring. Your personal defaults stay in place unless you choose to replace them. Restoring turns the app off and saves your current settings as <code>previous.json</code>.</p>
     </details>
     <details><summary>Update or recover an existing installation</summary>
       <p>Quit from the tray. Back up the app folder before extracting the new ZIP into that same folder. Keep your own settings files private.</p>
@@ -309,7 +313,7 @@ form.onsubmit = event => {
   link.download = "Desktop Comfort schedule.json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-  $("saved").textContent = "On a new PC, choose Schedule → Open backup and select Desktop Comfort schedule.json.";
+  $("saved").textContent = "Choose Schedule → Open backup and select Desktop Comfort schedule.json.";
 };
 new ResizeObserver(refresh).observe(canvas);
 reset();

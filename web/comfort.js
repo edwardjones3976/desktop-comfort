@@ -215,6 +215,9 @@ function controls() {
   $("comfort-locate").disabled = !state || locating;
   latitude.required = longitude.required = scheduleMode.value === "solar";
   $("comfort-save").disabled = blocked || !dirtySchedule;
+  $("export-schedule").hidden = store.fresh;
+  $("export-schedule").disabled = $("first-backup").disabled =
+    blocked || dirtySchedule || strengthDirty || adjusting || !!onScreen || locating;
   $("discard-schedule").hidden = !dirtySchedule;
   $("restore-note").hidden = !dirtySchedule || (state?.atDefaults && !state?.canUndo);
   $("discard-schedule").disabled = blocked;
@@ -284,7 +287,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { appearanceMode, createComfortController, createSettingsStore } from "./controller.js?v=14";
+import { appearanceMode, createComfortController, createSettingsStore, scheduleCopy, reviewSchedule } from "./controller.js?v=15";
 const host=chrome.webview.hostObjects.sync.display;
 function stopDemo(message = "") {
   if (!onScreen) return;
@@ -367,7 +370,7 @@ document.addEventListener("focusin", dismissPauses);
 window.addEventListener("blur", () => { showPauses(false); stopDemo(); });
 window.addEventListener("pagehide",()=>stopDemo());
 window.addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || transfer.open) return;
   if (onScreen === testWarmth) finishDemo();
   else if (pauseOptions.hidden) setPlayback(false, true);
   else { showPauses(false); pauseTint.focus(); }
@@ -394,7 +397,7 @@ function showRepair(repair) {
   const opened = repairPanel.hidden;
   $("main").hidden = !!repair;
   repairPanel.hidden = !repair;
-  $("first-backup").hidden = !store.fresh;
+  if (repair && transfer.open) transfer.close();
   if (!repair) {
     if (!opened) $("comfort-enabled").focus();
     return;
@@ -408,6 +411,7 @@ function showRepair(repair) {
     $("repair-title").focus();
   }
   const { unavailable, source, settings } = repair;
+  $("repair-title").textContent = store.fresh ? "Review schedule" : "Recover your schedule";
   $("repair-why").textContent = unavailable ? "Desktop Comfort can’t open your settings. Check file access and try again." :
     store.fresh ? "Choose a Desktop Comfort settings file to review." :
     settings ? "Your saved settings couldn’t be loaded. Review this replacement." :
@@ -432,27 +436,133 @@ function showRepair(repair) {
   restoreBackup.disabled = host.Waiting();
 }
 
+const transfer = $("transfer"), fileStatus = $("file-status");
+const includeLocation = $("include-location"), replaceDefaults = $("replace-defaults");
+let review;
+function scheduleRows(s) {
+  const levels = value => value.strength + "% · +" + value.amplifier + "%";
+  const fade = n => n === "smart" ? "Smart" : n ? n + " min" : "Instant";
+  const offset = n => n > 0 ? "+" + n : String(n);
+  return {
+    "Timing": s.scheduleMode === "solar" ? "Sunrise / sunset" : "Fixed hours",
+    "Day / evening": s.day + " / " + s.evening,
+    "Time zone": s.zone?.replaceAll("_"," ").replaceAll("/"," / ") || "Local time",
+    "Location": s.latitude == null ? "None" : s.latitude + ", " + s.longitude,
+    "Offsets (min)": s.latitude == null ? "—" : offset(s.dayOffset) + " / " + offset(s.eveningOffset),
+    "Peak": s.peakTime || "Adaptive",
+    "Peak levels": levels(s),
+    "Defaults": s.warmthDefaults ? levels(s.warmthDefaults) : "85% · +0%",
+    "Evening fade": fade(s.fade),
+    "Morning fade": fade(s.morningFade),
+    "Day warmth": s.dayStrength,
+    "Bedtime": s.sleepEnabled ? s.bedtime + " – " + s.wake + " · " + s.sleepStrength : "Off"
+  };
+}
+function compareSchedules() {
+  const {current, text} = review;
+  const copying = text === undefined;
+  review.next = copying ? scheduleCopy(current, includeLocation.checked) :
+    reviewSchedule(text, current, replaceDefaults.checked);
+  const before = scheduleRows(current), after = scheduleRows(review.next);
+  const rows = $("transfer-rows");
+  rows.replaceChildren();
+  for (const [key, value] of Object.entries(before)) {
+    if (key === "Offsets (min)" && value === "—" && after[key] === "—") continue;
+    const row = rows.insertRow();
+    const heading = document.createElement("th");
+    heading.scope = "row";
+    heading.textContent = key;
+    row.append(heading);
+    row.insertCell().textContent = value;
+    const proposed = row.insertCell();
+    proposed.textContent = after[key];
+    proposed.classList.toggle("changed", value !== after[key]);
+  }
+  $("transfer-note").textContent = copying
+    ? (includeLocation.checked ? "This copy contains your location settings. Keep it private." :
+       current.scheduleMode === "solar" ? "This copy uses your fallback hours in local time." : "This copy follows the destination PC’s clock.") +
+      " Screen effects start off. History and timers stay here."
+    : "Restoring turns Desktop Comfort off and ends temporary holds. Your current settings replace previous.json.";
+}
+function openTransfer(text, name) {
+  const copying = text === undefined;
+  const current = state.settings;
+  const proposed = copying ? null : reviewSchedule(text, current, true);
+  review = {text, current};
+  includeLocation.checked = replaceDefaults.checked = false;
+  $("copy-choice").hidden = !copying || !(current.zone || current.latitude != null);
+  $("import-choice").hidden = copying || !current.warmthDefaults ||
+    JSON.stringify(current.warmthDefaults) === JSON.stringify(proposed.warmthDefaults);
+  $("transfer-title").textContent = copying ? "Save a schedule copy" : "Review schedule";
+  $("transfer-column").textContent = copying ? "Saved copy" : "After restore";
+  $("transfer-file").textContent = name;
+  $("confirm-transfer").textContent = copying ? "Download copy" : "Restore settings";
+  compareSchedules();
+  transfer.showModal();
+}
+includeLocation.onchange = replaceDefaults.onchange = compareSchedules;
+$("cancel-transfer").onclick = () => transfer.close();
+transfer.onclose = () => { if (!transfer.open) review = null; };
+$("export-schedule").onclick = () => {
+  fileStatus.textContent = "";
+  openTransfer(undefined,"Desktop Comfort schedule.json");
+};
+$("confirm-transfer").onclick = async () => {
+  const {text, current, next} = review;
+  const overwrite = replaceDefaults.checked;
+  transfer.close();
+  if (text === undefined) {
+    const link = document.createElement("a");
+    link.download = $("transfer-file").textContent;
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(next,null,2)], {type:"application/json"}));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),30000);
+    fileStatus.textContent = "Check Downloads for your schedule.";
+    return;
+  }
+  if ($("first-backup").disabled) {
+    fileStatus.textContent = "Finish your edits and open the file again.";
+    return;
+  }
+  const result = await apply({action:"import", before:JSON.stringify(current), text, replaceDefaults:overwrite});
+  if (result?.saved && result.ok) {
+    setPlayback(false,true);
+    fileStatus.textContent = "Schedule restored. Desktop Comfort is off.";
+    $("comfort-enabled").focus();
+  } else {
+    fileStatus.textContent = result?.message || "Check your schedule before trying again.";
+  }
+};
+
 const fileInput = $("repair-file");
 $("first-backup").onclick = () => {
-  store.begin();
-  showRepair(store.repair);
+  fileStatus.textContent = "";
   fileInput.click();
 };
 $("repair-choose").onclick = () => fileInput.click();
 fileInput.onchange = async () => {
-  const file = fileInput.files[0], pending = store.repair;
+  const file = fileInput.files[0];
   fileInput.value = "";
-  if (!file || !pending) return;
+  if (!file) return;
+  if (store.repair || store.fresh) {
+    store.begin();
+    showRepair(store.repair);
+  }
+  const active = store.repair;
   try {
     if (file.size > 65536) throw new Error();
     const text = await file.text();
-    if (store.repair !== pending) return;
+    if (store.repair !== active) return;
+    if (!active) {
+      if (!$("first-backup").disabled) openTransfer(text, file.name);
+      return;
+    }
     store.select(text);
     $("repair-error").textContent = "";
     showRepair(store.repair);
     restoreBackup.focus();
   } catch {
-    $("repair-error").textContent = "Choose a valid Desktop Comfort settings file.";
+    (active ? $("repair-error") : fileStatus).textContent = "Choose a valid Desktop Comfort settings file.";
   }
 };
 $("repair-defaults").onclick = () => {
@@ -545,7 +655,7 @@ function report(s){
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
  const mode = store.repair ? "repair" : appearanceMode(s.settings);
- host.Report(JSON.stringify({timeline:14,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ host.Report(JSON.stringify({timeline:15,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
    overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));
@@ -622,6 +732,7 @@ async function applyChange(body) {
   $("comfort-feedback").textContent = body.action === "strength" ? "Saving warmth..." : "Applying...";
   try {
     const result = await request(body);
+    if (result.saved) fileStatus.textContent = "";
     if (body.action === "save" && result.saved) {
       savedSchedule = JSON.stringify(body);
       dirtySchedule = JSON.stringify(scheduleInput()) !== savedSchedule;
@@ -636,6 +747,7 @@ async function applyChange(body) {
     if (!result.ok) {
       showError(result.message || "This change could not be verified.");
     }
+    return result;
   } catch (error) {
     uncertain = true;
     pendingStrength = null;
@@ -692,6 +804,7 @@ $("discard-schedule").onclick = () => {
 };
 function editSchedule() {
   dirtySchedule = JSON.stringify(scheduleInput()) !== savedSchedule;
+  fileStatus.textContent = "";
   if (!busy) $("comfort-feedback").textContent = "";
   wake.setCustomValidity(""); evening.setCustomValidity(""); controls(); timeline();
 }

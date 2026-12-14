@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 
-import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController, createSettingsStore } from "./web/controller.js";
+import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController, createSettingsStore, scheduleCopy, reviewSchedule } from "./web/controller.js";
 import { advancePreview, nextDayStart, nextChange, nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
 
 test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
@@ -181,6 +181,89 @@ test("an interrupted fade never confirms or logs a target the screen did not rea
     assert.equal(off.applied.theme,null);
     assert.equal(off.pendingReason,null);
   }
+});
+
+test("schedule copies opt in to solar location and never carry activity, timers or active modes", () => {
+  const active = {...comfortDefaults, enabled:true, override:"dark", pauseUntil:Date.now()+30000,
+    overrideUntil:Date.now()+45000, history:[223], zone:"Europe/Berlin", scheduleMode:"solar",
+    latitude:52.5, longitude:13.4, dayOffset:15, eveningOffset:-25, strength:100, amplifier:400,
+    peakTime:"04:45", fade:"smart", morningFade:"smart", warmthDefaults:{strength:90,amplifier:70}};
+  for (const location of [false,true]) {
+    const copy = scheduleCopy(active,location);
+    assert.deepEqual([copy.zone,copy.latitude,copy.longitude,copy.dayOffset,copy.eveningOffset,copy.scheduleMode],
+      location ? ["Europe/Berlin",52.5,13.4,15,-25,"solar"] : [null,null,null,0,0,"fixed"]);
+    assert.equal(copy.enabled,false);
+    assert.equal(copy.override,null);
+    assert.ok(!("history" in copy || "pauseUntil" in copy || "overrideUntil" in copy));
+    assert.equal(copy.peakTime,active.peakTime);
+    assert.deepEqual(copy.warmthDefaults,active.warmthDefaults);
+    assert.equal(warmthAt(copy,285,copy).strength,500);
+    assert.deepEqual(reviewSchedule(JSON.stringify(copy),{}),copy);
+  }
+  assert.equal(active.override,"dark");
+});
+
+test("normal restore keeps local defaults unless explicitly replaced and releases the tint", async () => {
+  const saved = {strength:100,amplifier:400};
+  const f = fixture({enabled:true,override:"dark",strength:100,warmthDefaults:saved,
+    latitude:50,longitude:3,dayOffset:10,eveningOffset:-5});
+  await f.controller.tick();
+  const base = (await f.controller.get()).settings;
+  const next = { ...comfortDefaults, enabled:true, override:"dark", strength:75, amplifier:120,
+    warmthDefaults:{strength:78,amplifier:13}, fade:"smart", morningFade:15, peakTime:"05:21" };
+  const text = JSON.stringify(next);
+  const preview = reviewSchedule(text,base);
+  assert.deepEqual(preview.warmthDefaults,saved);
+  assert.deepEqual(reviewSchedule(text,base,true).warmthDefaults,next.warmthDefaults);
+  assert.deepEqual([preview.latitude,preview.longitude,preview.dayOffset,preview.eveningOffset],[50,3,10,-5]);
+  assert.equal(f.settings().enabled,true);
+  const result = await f.controller.set({action:"import",before:JSON.stringify(base),text});
+  assert.equal(result.ok,true,result.message);
+  assert.ok(result.saved);
+  assert.deepEqual(result.settings,preview);
+  assert.equal(result.settings.enabled,false);
+  assert.equal(result.settings.override,null);
+  assert.deepEqual(f.calls.slice(-2),[["warmth",0],["theme",null]]);
+  assert.equal(result.canUndo,false);
+});
+
+test("stale reviews, malformed copies and failed writes never call the display", async () => {
+  const f = fixture();
+  const before = JSON.stringify((await f.controller.get()).settings);
+  const text = JSON.stringify({...comfortDefaults,amplifier:150});
+  const original = f.settings();
+  for (const action of [{before:"{}",text},{before,text:"{}"},{before,text:'{"strength":100}'}]) {
+    const result = await f.controller.set({action:"import",...action});
+    assert.ok(!result.ok && !result.saved);
+    assert.equal(f.settings(),original);
+  }
+  const failing = createComfortController({...f.deps,write:()=>{throw new Error("no room");}});
+  assert.equal((await failing.set({action:"import",before,text})).saved,false);
+  const dropped = createComfortController({...f.deps,write:()=>{}});
+  const missing = await dropped.set({action:"import",before,text});
+  assert.ok(!missing.ok);
+  assert.match(missing.problem,/verify/);
+  assert.deepEqual(f.calls,[]);
+});
+
+test("restoring into a disabled installation never touches the theme or tint", async () => {
+  const f = fixture();
+  const before = JSON.stringify((await f.controller.get()).settings);
+  const text = JSON.stringify({...comfortDefaults,enabled:true,override:"dark",strength:100,amplifier:400});
+  const result = await f.controller.set({action:"import",before,text});
+  assert.ok(result.ok && result.saved);
+  assert.equal(result.settings.enabled,false);
+  assert.equal(result.settings.amplifier,400);
+  assert.deepEqual(f.calls,[]);
+});
+
+test("a rejected second backup clears the first pending choice", () => {
+  const store = createSettingsStore({Read:()=>"{",Save:()=>assert.fail("unexpected write")});
+  store.read();
+  store.select(JSON.stringify(comfortDefaults));
+  store.begin();
+  assert.throws(()=>store.select("invalid"));
+  assert.throws(()=>store.recover());
 });
 
 test("a fresh start supports cancel, and a lost file offers the last working session", () => {

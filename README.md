@@ -73,6 +73,16 @@ Under **Schedule**, open **Night history** to review the times behind the peak. 
 
 **Pause learning** stops new activity checks and keeps eligible nights in the calculation. **Clear history → Clear and pause** removes the records on this PC and leaves learning paused across restarts. Choose **Resume learning** to start again. Personal peak ignores activity and lets you clear existing history without switching to Adaptive. Previously recorded times cannot be reconstructed.
 
+## Move a schedule between PCs
+
+In **Schedule**, save or discard pending edits. Choose **Save a copy**, check the comparison and select **Download copy**. The JSON file includes your saved levels, defaults, peak, fades and bedtime. Temporary modes, timers and night history stay on this PC.
+
+By default a copy uses fixed hours on the destination PC’s clock. Solar schedules use the fallback hours. Select **Include location and time zone** to keep solar timing, offsets, coordinates and your chosen time zone. Keep that file private.
+
+Choose **Open backup** to review the proposed changes. On an existing installation you can compare both schedules. Existing personal default levels stay in place unless you choose **Replace my default levels**. A file without coordinates keeps this PC’s saved coordinates available for solar mode.
+
+**Cancel** or Escape closes the comparison without applying changes. **Restore settings** saves the schedule, ends any active holds and turns Desktop Comfort off. Turn it back on when ready. Your former settings replace `previous.json`, so keep a separate copy of any earlier backup you need.
+
 ## Recover a schedule
 
 If settings become unreadable, Desktop Comfort stops applying the schedule. Tray commands cannot save over an invalid profile. **Check again** retries access without writing a file. If you still have the app open, the last working settings from this session may already be available to review.

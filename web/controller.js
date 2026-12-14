@@ -144,6 +144,29 @@ function storedSettings(text) {
   return normalized;
 }
 
+export function scheduleCopy(settings, includeLocation = false) {
+  const profile = normalizeComfortSettings({ ...settings, enabled:false, override:null });
+  if (!includeLocation) Object.assign(profile, {
+    scheduleMode:"fixed", zone:null, latitude:null, longitude:null, dayOffset:0, eveningOffset:0
+  });
+  return profile;
+}
+
+export function reviewSchedule(text, previous, replaceDefaults = false) {
+  const file = storedSettings(text);
+  if (!file) throw new Error("Choose a valid Desktop Comfort settings file.");
+  const next = scheduleCopy(file, true);
+  if (!replaceDefaults && previous.warmthDefaults) next.warmthDefaults = previous.warmthDefaults;
+  // A portable file leaves the receiving PC’s saved location available for solar mode.
+  if (next.latitude == null && previous.latitude != null) {
+    next.latitude = previous.latitude;
+    next.longitude = previous.longitude;
+    next.dayOffset = previous.dayOffset;
+    next.eveningOffset = previous.eveningOffset;
+  }
+  return next;
+}
+
 export function createSettingsStore(host) {
   let repair = null, observed, lastGood;
   const off = profile => comfortSettingsForAction(profile, {action:"off"});
@@ -183,7 +206,10 @@ export function createSettingsStore(host) {
       if (!profile) throw new Error("Choose a valid Desktop Comfort settings file.");
       repair = {source:text === undefined ? "defaults" : "file", settings:off(profile)};
     },
-    begin() { if (this.fresh && !repair) repair = {}; },
+    begin() {
+      // Never offer a previous choice after the next file fails to open.
+      if (!repair?.unavailable && (this.fresh || repair)) repair = {};
+    },
     cancel() {
       if (this.fresh) repair = null;
     },
@@ -303,7 +329,10 @@ export function createComfortController(deps) {
       try {
         const previous = await read();
         let settings;
-        if (body?.action === "defaults") {
+        if (body?.action === "import") {
+          if (JSON.stringify(previous) !== body.before) throw new Error("Settings changed. Open the file again.");
+          settings = reviewSchedule(body.text, previous, body.replaceDefaults);
+        } else if (body?.action === "defaults") {
           const { overrideUntil, ...untimed } = previous;
           settings = { ...untimed, ...defaultProfile(previous) };
         } else if (body?.action === "undoDefaults") {
@@ -322,9 +351,13 @@ export function createComfortController(deps) {
         if (!["pauseTint", "resumeTint"].includes(body.action))
           undoDefaults = body.action === "defaults" ? warmthProfile(previous) : null;
         saved = true;
+        if (body.action === "import" && JSON.stringify(await read()) !== JSON.stringify(normalizeComfortSettings(settings))) {
+          throw new Error("Couldn’t verify the imported settings. Check the saved file.");
+        }
         problem = null;
         retryAt = 0;
-        if (!settings.enabled && ["save", "strength", "defaults", "undoDefaults"].includes(body.action)) {
+        if (!settings.enabled && (["save", "strength", "defaults", "undoDefaults"].includes(body.action) ||
+            (body.action === "import" && !previous.enabled && !applied.theme && !deps.warmth().active))) {
           return { ...await snapshot(), busy: false, saved, message: "Preference saved. Desktop Comfort remains off." };
         }
         await apply(settings);
