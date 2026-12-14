@@ -29,6 +29,8 @@ Choose **Resume tint** to return early. Automatic uses the current point on the 
 
 **Automatic** follows the schedule. The sliders show your saved peak settings. The timeline meters show the levels at the selected time. Playing or dragging the timeline leaves the sliders alone.
 
+**Test for 3s** briefly applies the exact sum of both sliders to all displays. The test leaves the theme, selected preview time, saved levels and mode intact. At 500 only red is visible. Select **Stop**, press Escape or switch windows to finish early. When the test ends, the app restores the prior tint and checks for any schedule changes.
+
 **Use now** selects Evening and holds the exact sum of both sliders, including 100% and +400% for a total of 500. This switches Windows to dark mode and persists across restarts. **Resume schedule** returns to Automatic with your current slider values. **Day** keeps the screen neutral.
 
 **Restore defaults** returns to Automatic, both Smart fades and this computer’s default peak values. Fresh installations use 85% and +0%. Location, peak timing, daytime warmth, bedtime and the on/off switch stay as configured. **Undo restore** brings back the previous mode, levels and fades until the next settings change or app restart. Save or discard pending schedule edits before restoring.
@@ -56,3 +58,12 @@ The color matrix is an approximation on the app's own scale. Another active scre
 ## Check the schedule
 
 Run `node --test schedule.test.mjs` with Node.js 22 or later. Tests use simulated displays. Microsoft WebView2 is restored from NuGet under its own license.
+
+For a native timeout check, use an interactive Windows desktop. From a Developer Command Prompt in the repository, publish to a fresh local test directory and compile the probe beside the executable. The probe uses a separate controller at zero warmth and leaves the running app alone.
+
+```bat
+dotnet publish DesktopComfort.csproj -c Release -o bin\preview-check
+csc /nologo /platform:x64 /out:bin\preview-check\PreviewTimeout.exe /reference:"bin\preview-check\Desktop Comfort.exe" tests\PreviewTimeout.cs
+cd bin\preview-check
+PreviewTimeout.exe
+```

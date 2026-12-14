@@ -7,10 +7,10 @@ const day = $("comfort-day"), evening = $("comfort-evening"), strength = $("comf
 const amplifier = $("comfort-amplifier");
 let warmth = strength.valueAsNumber, boost = 0;
 const timing=$("comfort-timing"), peak=$("comfort-peak");
-const demo=$("demo-screen");
+const demo=$("demo-screen"), testWarmth=$("test-warmth");
 const pauseTint=$("pause-tint"), resumeTint=$("resume-tint"), pauseOptions=$("pause-options");
 const useWarmth=$("use-warmth"), restoreWarmth=$("restore-warmth");
-let onScreen=false, adjusting=false, demoTimer, point;
+let onScreen=null, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
 let state = null, busy = false, uncertain = false, savedSchedule, dirtySchedule = false;
 let pendingStrength = null, strengthDirty = false, dragging = false, settleTimer, minuteTimer;
@@ -65,6 +65,9 @@ function timeline() {
   $("warmth-title").textContent = held ? "Manual warmth" : "Peak warmth";
   $("fade-mode").textContent = held ? "Evening · " + (warmth + boost)
     : smartFade(prefs) ? "Smart fade" : "Fixed fade";
+  const total = warmth + boost;
+  testWarmth.title = "Test warmth " + total + " on all screens for 3 seconds." +
+    (total === 500 ? " Only red remains visible." : "") + " Esc to stop.";
   useWarmth.textContent = held ? "Resume schedule" : "Use now · " + (warmth + boost);
   useWarmth.title = held ? "Return to Automatic" : "Switch to Evening and hold both slider values";
   const solar = prefs.scheduleMode === "solar" && !s.fallback;
@@ -124,7 +127,7 @@ function renderTimelineMinute() {
   $("sample-theme").textContent=point.theme==="dark"?"Dark":"Light";
   $("comfort-preview").dataset.theme=point.theme;
   $("comfort-preview").setAttribute("aria-label",clock+" · "+point.phase+" · Warmth "+point.strength);
-  if(onScreen){
+  if(onScreen === demo){
     try{
       host.Demo(point.strength);
       if(!host.Previewing())stopDemo();
@@ -167,15 +170,16 @@ function controls() {
   pauseTint.disabled = resumeTint.disabled = blocked || !state?.settings.enabled || onScreen || adjusting;
   if (pauseTint.disabled || pauseTint.hidden) showPauses(false);
   modes.forEach((input) => { input.disabled = blocked || !state?.settings.enabled; });
-  useWarmth.disabled = blocked || strengthDirty || !state?.settings.enabled;
-  restoreWarmth.disabled = blocked || strengthDirty || dirtySchedule || (state.atDefaults && !state.canUndo);
+  useWarmth.disabled = blocked || strengthDirty || !state?.settings.enabled || !!onScreen;
+  testWarmth.disabled = onScreen !== testWarmth && (blocked || adjusting || strengthDirty || !!onScreen);
+  restoreWarmth.disabled = blocked || strengthDirty || dirtySchedule || !!onScreen || (state.atDefaults && !state.canUndo);
   day.disabled = evening.disabled = !state;
   scheduleFields.forEach((field) => { field.disabled = !state; });
   peak.disabled=!state || timing.value!=="custom";
   peak.required=!peak.disabled;
   $("peak-field").hidden=timing.value!=="custom";
   $("learning-info").hidden=timing.value==="custom";
-  demo.disabled=(blocked || adjusting) && !onScreen;
+  demo.disabled = onScreen !== demo && (blocked || adjusting || !!onScreen);
   $("bed-fields").hidden=!sleepEnabled.checked;
   for (const field of [bedtime,wake,sleepStrength]){
     field.required=sleepEnabled.checked;
@@ -262,31 +266,54 @@ $("reset-learning").onclick=()=>{
   localStorage.removeItem(historyKey);
   void window.tick();
 };
-function stopDemo(message="") {
-  if(!onScreen)return;
+function stopDemo(message = "") {
+  if (!onScreen) return;
   clearTimeout(demoTimer);
-  onScreen=false;
-  controls();
-  try{host.EndDemo();}catch(e){message=e.message;}
-  demo.textContent="Try on screen";
-  demo.setAttribute("aria-pressed","false");
-  $("demo-notice").textContent=message;
+  const button = onScreen;
+  const quick = button === testWarmth;
+  onScreen = null;
+  try { host.EndDemo(); } catch (e) { message = e.message; }
+  button.textContent = quick ? "Test for 3s" : "Try on screen";
+  button.setAttribute("aria-pressed", "false");
+  $(quick ? "test-note" : "demo-notice").textContent = message;
   applyPreviewTint(point.strength);
+  controls();
 }
-demo.onclick=()=>{
-  if(onScreen){stopDemo();return;}
-  if(!scrubbing)seek();
-  try{
-    host.BeginDemo(point.strength);
-    onScreen=true;
+function finishDemo() {
+  stopDemo();
+  // A pause can expire or Smart can advance during a preview.
+  void window.tick();
+}
+function startDemo(button) {
+  if (onScreen) { finishDemo(); return; }
+  const quick = button === testWarmth;
+  if (quick && playing) setPlayback(false);
+  if (!quick && !scrubbing) seek();
+  const notice = $(quick ? "test-note" : "demo-notice");
+  const end = performance.now() + (quick ? 3000 : 30000);
+  function countdown() {
+    const left = end - performance.now();
+    if (left <= 0) { finishDemo(); return; }
+    const seconds = Math.ceil(left / 1000);
+    button.textContent = (quick ? "Stop" : "End demo") + " · " + seconds + "s";
+    demoTimer = setTimeout(countdown, left - (seconds - 1) * 1000);
+  }
+  try {
+    if (quick) host.TestWarmth(warmth + boost);
+    else host.BeginDemo(point.strength);
+    onScreen = button;
     controls();
-    demo.textContent="End demo";
-    demo.setAttribute("aria-pressed","true");
-    $("demo-notice").textContent="Screen preview · Esc to restore";
+    button.setAttribute("aria-pressed", "true");
+    notice.textContent = (quick ? "Testing warmth " + (warmth + boost) : "Screen preview") + " · Esc to restore";
     applyPreviewTint(0);
-    demoTimer=setTimeout(()=>stopDemo(),30000);
-  }catch(e){$("demo-notice").textContent=e.message;}
-};
+    countdown();
+  } catch (e) {
+    if (onScreen) stopDemo(e.message);
+    else notice.textContent = e.message;
+  }
+}
+demo.onclick = () => startDemo(demo);
+testWarmth.onclick = () => startDemo(testWarmth);
 function showPauses(open) {
   pauseOptions.hidden = !open;
   pauseTint.setAttribute("aria-expanded", String(open));
@@ -314,7 +341,8 @@ window.addEventListener("blur", () => { showPauses(false); stopDemo(); });
 window.addEventListener("pagehide",()=>stopDemo());
 window.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (pauseOptions.hidden) setPlayback(false, true);
+  if (onScreen === testWarmth) finishDemo();
+  else if (pauseOptions.hidden) setPlayback(false, true);
   else { showPauses(false); pauseTint.focus(); }
 });
 const engine=createComfortController({
@@ -330,7 +358,7 @@ const engine=createComfortController({
      const start=performance.now();
      let last=previous;
      adjusting=true;
-     demo.disabled=true;
+     controls();
      try {
        while (true) {
          await new Promise(resolve=>setTimeout(resolve,32));

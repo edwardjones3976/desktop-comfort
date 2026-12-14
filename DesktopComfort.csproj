@@ -10,6 +10,7 @@
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/PreviewTimeout.cs" />
     <Reference Include="Microsoft.CSharp" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest" />

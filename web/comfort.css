@@ -58,7 +58,15 @@
 .comfort-page input[type=range]::-webkit-slider-thumb { appearance: none; height: 22px; width: 22px; margin-top: -8px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; box-shadow: 0 0 0 1px var(--muted); }
 .comfort-page input[type=range]::-moz-range-thumb { height: 15px; width: 15px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; }
 .warmth-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 10px }
-.comfort-page #use-warmth:enabled { background:var(--selected); border-color:var(--focus); font-weight:600 }
+.comfort-page .warmth-actions button {padding-inline:12px;font-size:15px}
+.comfort-page #test-warmth {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:122px;font-variant-numeric:tabular-nums}
+#test-warmth::before {content:"";width:12px;height:12px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(currentColor,currentColor) center 2px / 2px 5px no-repeat;transform:rotate(35deg)}
+.comfort-page #test-warmth[aria-pressed=true],.comfort-page #test-warmth[aria-pressed=true]:hover {background:#fff;color:#19121c;border-color:#19121c;font-weight:600}
+#test-warmth[aria-pressed=true]::before {transform:none;border-radius:2px;background:currentColor;width:7px;height:7px}
+#test-note:not(:empty) + p {display:none}
+.comfort-page #test-note:not(:empty) {font-weight:600;color:var(--text)}
+.comfort-page #use-warmth {font-weight:600}
+.comfort-page #use-warmth:enabled {background:var(--selected);border-color:var(--focus)}
 .comfort-page #use-warmth:hover:enabled { border-color:var(--text) }
 .comfort-page #warmth-panel input[type=range] { margin:0; display:block }
 .comfort-page .warmth-amplifier { width: 100%; margin-top: 14px; }

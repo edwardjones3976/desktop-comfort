@@ -43,21 +43,25 @@ public class Display {
  }
  // A screen demo never takes over the theme. The native timer restores the
  // previous tint even if JavaScript is suspended or the page is reloaded.
- int restore=-1;
+ int restore=-1, previewLimit;
+ const int TestMilliseconds=3000;
  readonly Stopwatch preview=new Stopwatch();
  public bool Previewing(){return restore>=0;}
- public void BeginDemo(int value){
+ public void BeginDemo(int value){StartPreview(value,30000);}
+ public void TestWarmth(int value){StartPreview(value,TestMilliseconds);}
+ void StartPreview(int value,int milliseconds){
   if(Waiting() || !Active() || Previewing())throw new InvalidOperationException("Display unavailable.");
   restore=Warmth();
+  previewLimit=milliseconds;
   preview.Restart();
   try{Warm(value);}catch{EndDemo();throw;}
  }
  public void Demo(int value){
   if(!Previewing())return;
   if(!Active() || Expired()){EndDemo();return;}
-  if(value!=owned)Warm(value);
+  if(previewLimit!=TestMilliseconds && value!=owned)Warm(value);
  }
- internal bool Expired(){return preview.ElapsedMilliseconds>=30000;}
+ internal bool Expired(){return Previewing() && preview.ElapsedMilliseconds>=previewLimit;}
  public void EndDemo(){
   if(!Previewing())return;
   // Leave an intervening external filter alone.
@@ -186,7 +190,7 @@ class Comfort:Form{
   FormClosed+=(s,e)=>{timer.Stop();tray.Dispose();try{display.Release();}catch(Exception x){Log(x);}Application.ExitThread();};
   int count=0;
   timer.Interval=500;timer.Tick+=(s,e)=>{
-   if(display.Expired())display.EndDemo();
+   if(display.Previewing() && (display.Expired() || !display.Active()))display.EndDemo();
    if(wake.WaitOne(0))Open();
    bool expired=pauseUntil>0 && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()>=pauseUntil;
    if(expired)pauseUntil=0;
