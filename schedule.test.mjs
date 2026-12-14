@@ -778,6 +778,88 @@ test("Restore defaults changes only warmth and mode, and undo restores custom le
   assert.equal(f.settings().strength,40);
 });
 
+test("Undo survives a restart and tint pauses and stays out of both schedule copies", async () => {
+  const f=fixture({enabled:true,override:"dark",strength:53,amplifier:93,fade:15,morningFade:30,
+    warmthDefaults:{strength:100,amplifier:400},zone:"UTC",peakTime:"04:45"});
+  const original=(await f.controller.get()).settings;
+  const initial=await f.controller.set({action:"defaults"});
+  assert.ok(initial.canUndo);
+  assert.deepEqual(f.settings().undoRestore,{strength:53,amplifier:93,fade:15,morningFade:30,override:"dark"});
+  assert.equal(initial.settings.undoRestore,undefined);
+  for (const location of [true,false]) assert.equal(scheduleCopy(f.settings(),location).undoRestore,undefined);
+  const restart=()=>createComfortController(f.deps);
+  const paused=await restart().set({action:"pauseTint",duration:15});
+  assert.ok(paused.canUndo && paused.settings.pauseUntil);
+  assert.equal((await restart().set({action:"resumeTint"})).canUndo,true);
+  const again=await restart().set({action:"defaults"});
+  assert.equal(again.saved,false);
+  assert.equal(again.canUndo,true);
+  const undone=await restart().set({action:"undoDefaults"});
+  assert.deepEqual(undone.settings,original);
+  assert.equal(f.settings().undoRestore,undefined);
+  assert.equal((await restart().get()).canUndo,false);
+});
+
+test("a restarted undo keeps its original deadline and drops expired holds",async()=>{
+  for (const minute of [5,16]) {
+    const f=fixture({enabled:true,override:"dark",strength:62,amplifier:104});
+    let clock=at(12);
+    const restart=()=>createComfortController({...f.deps,now:()=>clock});
+    const hold=await restart().set({action:"returnTimer",duration:15});
+    await restart().set({action:"defaults"});
+    clock=at(12,minute);
+    const snapshot=await restart().get();
+    assert.ok(snapshot.canUndo);
+    assert.equal(snapshot.undo.override,minute<15?"dark":null);
+    const undone=await restart().set({action:"undoDefaults"});
+    assert.equal(undone.settings.override,minute<15?"dark":null);
+    assert.equal(undone.settings.overrideUntil,minute<15?hold.settings.overrideUntil:undefined);
+    assert.equal(undone.settings.amplifier,104);
+  }
+});
+
+test("only a local, valid and current recovery point enables Undo", async () => {
+  const old={strength:99,amplifier:245,override:null,fade:30,morningFade:"smart"};
+  const defaults={...normalizeComfortSettings(null),enabled:true};
+  for (const bad of [null,{},true,[],{...old,fade:"fast"},{...old,amplifier:401},
+      {...old,strength:-1},{...old,override:"other"}]) {
+    const f=fixture({...defaults,undoRestore:bad});
+    assert.equal((await f.controller.get()).canUndo,false);
+    assert.equal((await f.controller.set({action:"undoDefaults"})).saved,false);
+    assert.deepEqual(f.calls,[]);
+  }
+  const f=fixture({...defaults,strength:50,undoRestore:old});
+  assert.equal((await f.controller.get()).canUndo,false);
+  const text=JSON.stringify({...defaults,undoRestore:{...old,day:"02:00",zone:"Asia/Tokyo"}});
+  let raw=text;
+  const host={Read:()=>raw,Save:s=>{raw=s;}};
+  const storage=createSettingsStore(host);
+  const app=createComfortController({...f.deps,read:storage.read,write:storage.write});
+  assert.deepEqual((await app.get()).undo,old);
+  assert.equal(reviewSchedule(text,defaults).undoRestore,undefined);
+  raw="{";
+  storage.read();
+  assert.equal(storage.repair.settings.undoRestore,undefined);
+  storage.select(text);
+  storage.recover();
+  assert.equal(JSON.parse(raw).undoRestore,undefined);
+  assert.equal((await app.get()).canUndo,false);
+});
+
+test("disabled and failed saves protect the prior warmth and the pending undo",async()=>{
+  const f=fixture({strength:53,amplifier:250,enabled:false});
+  const app=createComfortController(f.deps);
+  const reset=await app.set({action:"defaults"});
+  assert.ok(reset.saved && reset.canUndo);
+  const failed=createComfortController({...f.deps,write:()=>{throw Error("disk full");}});
+  const blocked=await failed.set({action:"undoDefaults"});
+  assert.ok(!blocked.saved && blocked.canUndo);
+  const restored=await createComfortController(f.deps).set({action:"undoDefaults"});
+  assert.equal(restored.settings.amplifier,250);
+  assert.equal(restored.settings.enabled,false);
+  assert.deepEqual(f.calls,[]);
+});
+
 test("New profiles and invalid local defaults keep the standard opt-in settings", async () => {
   const fresh=normalizeComfortSettings({});
   assert.equal(fresh.strength,85);

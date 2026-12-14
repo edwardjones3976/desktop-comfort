@@ -63,7 +63,13 @@
 #test-warmth::before {content:"";width:12px;height:12px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(currentColor,currentColor) center 2px / 2px 5px no-repeat;transform:rotate(35deg)}
 .comfort-page #test-warmth[aria-pressed=true],.comfort-page #test-warmth[aria-pressed=true]:hover {background:#fff;color:#19121c;border-color:#19121c;font-weight:600}
 #test-warmth[aria-pressed=true]::before {transform:none;border-radius:2px;background:currentColor;width:7px;height:7px}
-#test-note:not(:empty) + p {display:none}
+.warmth-actions a {margin-left:auto;align-self:center;font-size:14px;padding:6px 0}
+.warmth-restore {display:flex;align-items:center;gap:8px 12px;justify-content:space-between;flex-wrap:wrap;margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+#restore-warmth:enabled {background:var(--selected)}
+#restore-warmth::before {content:"↶" / "";font-size:18px;line-height:1;margin-right:6px}
+#restore-warmth {padding-inline:12px;font-size:15px}
+#warmth-state {font-variant-numeric:tabular-nums}
+@media(max-width:800px){.warmth-actions a{margin:0}.warmth-restore{align-items:flex-start}}
 .comfort-page #test-note:not(:empty) {font-weight:600;color:var(--text)}
 .comfort-page #use-warmth {font-weight:600}
 .comfort-page #use-warmth:enabled {background:var(--selected);border-color:var(--focus)}
@@ -235,8 +241,8 @@ dialog button{border-radius:10px}
 .levels div{display:flex;justify-content:space-between;gap:4px}
 .levels output{color:#ffbb83;font-weight:650}
 .levels #demo-amp{color:#d0bcff}
-#comfort-strength{--track:#ee9854}
-#comfort-amplifier{--track:#ab8bfc}
+#comfort-strength{--track:#ee9854;--accent:var(--track)}
+#comfort-amplifier{--track:#ab8bfc;--accent:var(--track)}
 .levels meter{display:block;width:100%;height:8px;appearance:none;background:transparent;border:0}
 .levels meter::-webkit-meter-inner-element{display:block;padding:0;height:8px}
 @media (forced-colors:active){.levels meter{appearance:auto}}

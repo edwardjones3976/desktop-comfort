@@ -239,6 +239,7 @@ function controls() {
     blocked || dirtySchedule || strengthDirty || adjusting || !!onScreen || locating;
   $("discard-schedule").hidden = !dirtySchedule;
   $("restore-note").hidden = !dirtySchedule || (state?.atDefaults && !state?.canUndo);
+  restoreWarmth.setAttribute("aria-describedby", $("restore-note").hidden ? "warmth-state" : "warmth-state restore-note");
   $("discard-schedule").disabled = blocked;
   // Warmth stays editable during its own operation; later values replace the pending value.
   strength.disabled = !state || uncertain || Boolean(state.busy) || onScreen;
@@ -246,6 +247,15 @@ function controls() {
   $("jump-open").disabled = !!onScreen || !state;
   autoplay.disabled = $("previous-day").disabled = $("next-day").disabled = !state;
   $("schedule-state").textContent = dirtySchedule ? "Unsaved changes" : "";
+}
+
+const fadeLabel = n => n === "smart" ? "Smart" : n ? n + " min" : "Instant";
+function undoLabel(previous, schedule) {
+  const mode = previous.override === "light" ? "Day" : previous.override === "dark" ? "Evening" : "Automatic";
+  const until = previous.overrideUntil ? " until " + deadlineClock(previous.overrideUntil,schedule) : "";
+  const levels = mode + until + " · " + previous.strength + "% and +" + previous.amplifier + "%";
+  if (previous.fade === "smart" && previous.morningFade === "smart") return levels;
+  return levels + " · Evening fade " + fadeLabel(previous.fade) + " · Morning fade " + fadeLabel(previous.morningFade);
 }
 
 function render(result) {
@@ -285,11 +295,12 @@ function render(result) {
     returnTimer.value = s.overrideUntil ? "scheduled" : "manual";
   }
   restoreWarmth.textContent = result.canUndo ? "Undo restore" : "Restore defaults";
-  restoreWarmth.title = result.canUndo ? "Restore your previous levels, mode and fades"
+  const undo = result.canUndo && undoLabel(result.undo,result.schedule);
+  restoreWarmth.title = undo ? "Restore " + undo
     : "Automatic · Smart fades · " + result.defaults.strength + "% and +" + result.defaults.amplifier + "%";
 
   $("warmth-state").textContent = strengthDirty ? "Saving…" : result.pendingReason ? "Pending"
-    : result.canUndo ? "Defaults restored" : "";
+    : undo ? "Previous · " + undo : "Defaults · " + result.defaults.strength + "% and +" + result.defaults.amplifier + "%";
   const recovery = result.problem
     || (result.pendingReason === "desktop-unavailable"
       ? "Open Desktop Comfort in your signed-in Windows desktop."
@@ -307,7 +318,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { appearanceMode, createComfortController, createSettingsStore, scheduleCopy, reviewSchedule } from "./controller.js?v=16";
+import { appearanceMode, createComfortController, createSettingsStore, scheduleCopy, reviewSchedule } from "./controller.js?v=17";
 const host=chrome.webview.hostObjects.sync.display;
 function stopDemo(message = "") {
   if (!onScreen) return;
@@ -462,7 +473,6 @@ const includeLocation = $("include-location"), replaceDefaults = $("replace-defa
 let review;
 function scheduleRows(s) {
   const levels = value => value.strength + "% · +" + value.amplifier + "%";
-  const fade = n => n === "smart" ? "Smart" : n ? n + " min" : "Instant";
   const offset = n => n > 0 ? "+" + n : String(n);
   return {
     "Timing": s.scheduleMode === "solar" ? "Sunrise / sunset" : "Fixed hours",
@@ -473,8 +483,8 @@ function scheduleRows(s) {
     "Peak": s.peakTime || "Adaptive",
     "Peak levels": levels(s),
     "Defaults": s.warmthDefaults ? levels(s.warmthDefaults) : "85% · +0%",
-    "Evening fade": fade(s.fade),
-    "Morning fade": fade(s.morningFade),
+    "Evening fade": fadeLabel(s.fade),
+    "Morning fade": fadeLabel(s.morningFade),
     "Day warmth": s.dayStrength,
     "Bedtime": s.sleepEnabled ? s.bedtime + " – " + s.wake + " · " + s.sleepStrength : "Off"
   };
@@ -676,7 +686,7 @@ function report(s){
  clearTimeout(returnTimeout);
  if (overrideUntil) returnTimeout = setTimeout(() => void window.tick(), Math.max(0, overrideUntil - Date.now()));
  const mode = store.repair ? "repair" : appearanceMode(s.settings);
- host.Report(JSON.stringify({timeline:16,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
+ host.Report(JSON.stringify({timeline:17,preset,status,problem,warmthActive,applied,requested,mode,overrideUntil,pauseUntil,at:new Date()}));
  const deadline = overrideUntil ? deadlineClock(overrideUntil, s.schedule) : "";
  chrome.webview.postMessage([displayStatus(s), mode, pauseUntil || 0, dayLabel(s),
    overrideUntil || 0, deadline, nextChange(s.schedule).time].join("\n"));

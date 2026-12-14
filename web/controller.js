@@ -129,7 +129,7 @@ export function comfortSettingsForAction(previous, body, now = new Date()) {
 }
 
 // A malformed file must never become a fresh profile on the next tray click.
-function storedSettings(text) {
+function storedSettings(text, local = false) {
   let value;
   try { value = JSON.parse(text); } catch { return null; }
   if (!validProfile(value)) return null;
@@ -141,6 +141,7 @@ function storedSettings(text) {
     if (Object.hasOwn(value, key) && normalized[key] !== value[key]) return null;
   }
   if (value.warmthDefaults != null && !normalized.warmthDefaults) return null;
+  if (local && value.undoRestore) normalized.undoRestore = value.undoRestore;
   return normalized;
 }
 
@@ -169,7 +170,7 @@ export function reviewSchedule(text, previous, replaceDefaults = false) {
 
 export function createSettingsStore(host) {
   let repair = null, observed, lastGood;
-  const off = profile => comfortSettingsForAction(profile, {action:"off"});
+  const off = profile => comfortSettingsForAction(normalizeComfortSettings(profile), {action:"off"});
   function save(settings) {
     if (host.Read() !== observed) throw new Error("Settings changed. Check again.");
     host.Save(JSON.stringify(settings,null,2));
@@ -187,7 +188,7 @@ export function createSettingsStore(host) {
       // The Windows host returns "{}" when no preferences exist yet.
       if (raw === observed && repair && !repair.unavailable) return null;
       observed = raw;
-      const saved = storedSettings(raw);
+      const saved = storedSettings(raw,true);
       if (saved || (raw === "{}" && !lastGood)) {
         lastGood = saved;
         repair = null;
@@ -226,16 +227,31 @@ export function createSettingsStore(host) {
   };
 }
 
+// Only local saves may offer Undo. Never let a backup or a stale timer re-enable a hold.
+function undoProfile(settings, saved, now) {
+  if (!saved || !matchesDefaults(settings,defaultProfile(settings)) ||
+      !validStrength(saved.strength) || saved.strength > 100 || !validAmplifier(saved.amplifier) ||
+      !validFade(saved.fade) || !validFade(saved.morningFade) ||
+      ![null,"light","dark"].includes(saved.override)) return null;
+  const override = settings.enabled ? manualMode(saved,now) : null;
+  const previous = warmthProfile({...saved, override, overrideUntil:override && saved.overrideUntil});
+  return matchesDefaults(previous,defaultProfile(settings)) ? null : previous;
+}
+
 export function createComfortController(deps) {
   const now = deps.now || (() => new Date());
   let busy = false;
   let retryAt = 0;
-  let undoDefaults = null;
   let applied = { theme: null, strength: null, verifiedAt: null };
   let pendingReason = null;
   let problem = null;
   let status = "Not yet verified";
-  const read = async () => normalizeComfortSettings(await deps.read(), now());
+  async function read() {
+    const raw = await deps.read();
+    const date = now();
+    const settings = normalizeComfortSettings(raw,date);
+    return {settings,undo:undoProfile(settings,raw?.undoRestore,date)};
+  }
   const target = (settings) => {
     const date = now();
     if (!settings.enabled) return { theme: null, strength: 0 };
@@ -263,13 +279,13 @@ export function createComfortController(deps) {
     && wanted.strength === (warm.active ? warm.strength : applied.strength)
     && (!wanted.strength || warm.active);
   async function snapshot() {
-    const settings = await read();
+    const {settings,undo} = await read();
     const warm = deps.warmth();
     const { theme, strength } = target(settings);
     const due = applied.verifiedAt && !pendingReason && !problem && !matches({ theme, strength }, warm);
     const defaults = defaultProfile(settings);
     const atDefaults = matchesDefaults(settings, defaults);
-    return { ok: !problem, settings, defaults, atDefaults, canUndo: atDefaults && !!undoDefaults, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
+    return { ok: !problem, settings, defaults, atDefaults, canUndo: !!undo, undo, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
       applied: { ...applied, strength: warm.active ? warm.strength : (applied.strength === 0 ? 0 : null) },
       warmthActive: warm.active, status: due ? "Update pending" : status,
       pendingReason: due ? "schedule" : pendingReason, problem, busy };
@@ -327,19 +343,20 @@ export function createComfortController(deps) {
       busy = true;
       let saved = false;
       try {
-        const previous = await read();
+        const {settings:previous,undo} = await read();
         let settings;
         if (body?.action === "import") {
           if (JSON.stringify(previous) !== body.before) throw new Error("Settings changed. Open the file again.");
           settings = reviewSchedule(body.text, previous, body.replaceDefaults);
         } else if (body?.action === "defaults") {
           const { overrideUntil, ...untimed } = previous;
-          settings = { ...untimed, ...defaultProfile(previous) };
+          const defaults = defaultProfile(previous);
+          settings = matchesDefaults(previous,defaults) ? previous : {...untimed,...defaults};
         } else if (body?.action === "undoDefaults") {
-          if (!undoDefaults || !matchesDefaults(previous, defaultProfile(previous))) {
+          if (!undo) {
             throw new Error("The warmth settings have changed.");
           }
-          settings = normalizeComfortSettings({ ...previous, ...undoDefaults }, now());
+          settings = normalizeComfortSettings({ ...previous, ...undo }, now());
         } else {
           settings = comfortSettingsForAction(previous, body, now());
         }
@@ -347,11 +364,12 @@ export function createComfortController(deps) {
           if (problem || pendingReason) await apply(settings);
           return { ...await snapshot(), busy: false, saved };
         }
-        await deps.write(settings);
-        if (!["pauseTint", "resumeTint"].includes(body.action))
-          undoDefaults = body.action === "defaults" ? warmthProfile(previous) : null;
+        // Persist a single recovery point in the same atomic save as the restored levels.
+        const remember = body.action === "defaults" ? warmthProfile(previous)
+          : ["pauseTint","resumeTint"].includes(body.action) ? undo : null;
+        await deps.write(remember ? {...settings,undoRestore:remember} : settings);
         saved = true;
-        if (body.action === "import" && JSON.stringify(await read()) !== JSON.stringify(normalizeComfortSettings(settings))) {
+        if (body.action === "import" && JSON.stringify((await read()).settings) !== JSON.stringify(normalizeComfortSettings(settings))) {
           throw new Error("Couldn’t verify the imported settings. Check the saved file.");
         }
         problem = null;
@@ -372,7 +390,7 @@ export function createComfortController(deps) {
       if (busy || now().getTime() < retryAt) return;
       busy = true;
       try {
-        const settings = await read();
+        const {settings} = await read();
         if (settings.enabled || deps.warmth().active || applied.theme || problem) await apply(settings, telemetry);
       } catch (error) { await failed(error); }
       finally { busy = false; }

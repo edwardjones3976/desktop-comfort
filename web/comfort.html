@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=15">
-  <script src="/comfort.js?v=17" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=16">
+  <script src="/comfort.js?v=18" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -162,12 +162,14 @@
           <div class="warmth-actions">
             <button type="button" id="test-warmth" aria-pressed="false" aria-describedby="test-note" disabled>Test for 3s</button>
             <button type="button" id="use-warmth" disabled>Use now</button>
-            <button type="button" id="restore-warmth" disabled>Restore defaults</button>
+            <a href="ms-settings:nightlight" title="Windows Night Light can double the tint.">Windows Night Light</a>
           </div>
           <p id="test-note" role="status" class="comfort-caption"></p>
-          <p class="comfort-caption"><a href="ms-settings:nightlight">Windows Night Light</a> can double the tint.</p>
           <p id="restore-note" class="comfort-caption" hidden>Save or discard schedule edits before restoring.</p>
-          <p id="warmth-state" class="comfort-caption" aria-live="polite">Reading warmth...</p>
+          <div class="warmth-restore">
+            <span id="warmth-state" class="comfort-caption" aria-live="polite"></span>
+            <button type="button" id="restore-warmth" aria-describedby="warmth-state" disabled>Restore defaults</button>
+          </div>
         </div>
       </section>
       <section aria-labelledby="schedule-title" class="comfort-section">

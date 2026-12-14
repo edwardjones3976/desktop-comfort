@@ -51,7 +51,11 @@ Choose **Resume tint** to return early. Automatic uses the current point on the 
 
 **Use now** selects Evening and holds the exact sum of both sliders, including 100% and +400% for a total of 500. This switches Windows to dark mode and persists across restarts. **Resume schedule** returns to Automatic with your current slider values. **Day** keeps the screen neutral.
 
-**Restore defaults** returns to Automatic, both Smart fades and this computer’s default peak values. Fresh installations use 85% and +0%. Location, peak timing, daytime warmth, bedtime and the on/off switch stay as configured. **Undo restore** brings back the previous mode, levels and fades until the next settings change or app restart. Save or discard pending schedule edits before restoring.
+**Restore defaults** returns to Automatic, both Smart fades and this computer’s default peak values. Fresh installations use 85% and +0%. Location, peak timing, daytime warmth, bedtime and the on/off switch stay as configured. Save or discard pending schedule edits before restoring.
+
+**Undo restore** brings back the previous levels, mode and fades, including after a restart. The values beneath the controls show what Undo will restore. Pausing and resuming tint keep Undo available. A timed mode that has expired returns to Automatic. A new schedule, mode or level change replaces the saved state and clears Undo.
+
+This single undo entry stays in your local settings file. **Save a copy** omits it. Importing a backup or recovering a damaged schedule starts with no undo history.
 
 ## Preview and peak timing
 
