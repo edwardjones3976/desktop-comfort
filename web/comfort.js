@@ -241,10 +241,10 @@ function render(result) {
 function updateClock() {
   timeline();
   clearTimeout(minuteTimer);
-  if (!document.hidden) minuteTimer = setTimeout(() => void refresh(), 60000 - Date.now() % 60000 + 20);
+  if (!document.hidden) minuteTimer = setTimeout(() => void window.tick(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=6";
+import { createComfortController } from "./controller.js?v=7";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -527,11 +527,11 @@ $("comfort-form").addEventListener("submit", (event) => {
 });
 $("comfort-enabled").addEventListener("change", () => void apply({ action: $("comfort-enabled").checked ? "enable" : "off" }));
 modes.forEach((input) => input.addEventListener("change", () => { preview(); void apply({ action: input.value }); }));
-$("comfort-refresh").addEventListener("click", () => void refresh());
+$("comfort-refresh").addEventListener("click", () => void window.tick());
 document.addEventListener("visibilitychange", () => {
   syncPlayback();
-  if (!document.hidden) void refresh(); else { setPlayback(false,true); clearTimeout(minuteTimer); }
+  if (!document.hidden) void window.tick(); else { setPlayback(false,true); clearTimeout(minuteTimer); }
 });
 window.addEventListener("pagehide", () => cancelAnimationFrame(playbackFrame));
-window.addEventListener("pageshow", (event) => { if (event.persisted) { syncPlayback(); void refresh(); } });
+window.addEventListener("pageshow", (event) => { if (event.persisted) { syncPlayback(); void window.tick(); } });
 void window.tick();

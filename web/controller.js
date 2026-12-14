@@ -111,23 +111,25 @@ export function createComfortController(deps) {
   };
   const appliedStatus = ({ theme, phase }) => !theme ? "Off - owned changes released"
     : (phase || (theme === "light" ? "Day" : "Evening")) + " applied";
+  const matches = (wanted, warm) => applied.verifiedAt && wanted.theme === applied.theme
+    && wanted.strength === (warm.active ? warm.strength : applied.strength)
+    && (!wanted.strength || warm.active);
   async function snapshot() {
     const settings = await read();
     const warm = deps.warmth();
     const { theme, strength } = target(settings);
+    const due = applied.verifiedAt && !pendingReason && !problem && !matches({ theme, strength }, warm);
     const defaults = defaultProfile(settings);
     const atDefaults = matchesDefaults(settings, defaults);
     return { ok: !problem, settings, defaults, atDefaults, canUndo: atDefaults && !!undoDefaults, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
       applied: { ...applied, strength: warm.active ? warm.strength : (applied.strength === 0 ? 0 : null) },
-      warmthActive: warm.active, status, pendingReason, problem, busy };
+      warmthActive: warm.active, status: due ? "Update pending" : status,
+      pendingReason: due ? "schedule" : pendingReason, problem, busy };
   }
   async function apply(settings, suppliedTelemetry) {
     let wanted = target(settings);
     const warm = deps.warmth();
-    const matches = applied.verifiedAt && wanted.theme === applied.theme
-      && wanted.strength === (warm.active ? warm.strength : applied.strength)
-      && (!wanted.strength || warm.active);
-    if (matches) { pendingReason = null; problem = null; status = appliedStatus(wanted); return; }
+    if (matches(wanted, warm)) { pendingReason = null; problem = null; status = appliedStatus(wanted); return; }
     const telemetry = wanted.theme ? (suppliedTelemetry || await deps.capture()) : null;
     wanted = target(settings);
     // Apply during gameplay too — warmth/theme should stay available while gaming.

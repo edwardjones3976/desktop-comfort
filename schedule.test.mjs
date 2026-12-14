@@ -480,3 +480,22 @@ test("New profiles and invalid local defaults keep the standard opt-in settings"
     assert.deepEqual(f.calls,[]);
   }
 });
+
+test("A clock change never reports a new tint as applied before the scheduler catches up", async () => {
+  const f = fixture({ enabled: true, strength: 90, fade: 60 });
+  let clock = at(20, 20);
+  const controller = createComfortController({ ...f.deps, now: () => clock });
+  await controller.tick();
+  const first = await controller.get();
+  clock = at(20, 21);
+  const pending = await controller.get();
+  assert.notEqual(pending.requested.strength, first.applied.strength);
+  assert.equal(pending.applied.strength, first.applied.strength);
+  assert.equal(pending.pendingReason, "schedule");
+  assert.doesNotMatch(pending.status, /applied/i);
+  await controller.tick();
+  const updated = await controller.get();
+  assert.equal(updated.pendingReason, null);
+  assert.equal(updated.applied.strength, pending.requested.strength);
+  assert.match(updated.status, /applied/i);
+});

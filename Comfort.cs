@@ -186,11 +186,21 @@ class Comfort:Form{
    await web.EnsureCoreWebView2Async(env);
    var c=web.CoreWebView2;
    c.SetVirtualHostNameToFolderMapping("comfort.local",Path.GetFullPath("web"),CoreWebView2HostResourceAccessKind.Deny);
-   c.NavigationStarting+=(s,e)=>{e.Cancel=e.Uri!=url;if(!e.Cancel)display.EndDemo();if(e.Uri=="ms-settings:nightlight"&&e.IsUserInitiated)Process.Start("ms-settings:nightlight");};
+   // Canceled links also emit NavigationCompleted. Only the app page owns readiness.
+   ulong? pageNavigation=null;
+   c.NavigationStarting+=(s,e)=>{
+    e.Cancel=e.Uri!=url;
+    if(!e.Cancel){
+     pageNavigation=e.NavigationId;
+     ready=false;
+     display.EndDemo();
+    }
+    if(e.Uri=="ms-settings:nightlight"&&e.IsUserInitiated)Process.Start("ms-settings:nightlight");
+   };
    c.NewWindowRequested+=(s,e)=>e.Handled=true;
    c.Settings.AreDefaultContextMenusEnabled=false;
    c.AddHostObjectToScript("display",display);
-   c.NavigationCompleted+=(s,e)=>{ready=e.IsSuccess;};
+   c.NavigationCompleted+=(s,e)=>{if(e.NavigationId==pageNavigation)ready=e.IsSuccess;};
    c.WebMessageReceived+=(s,e)=>{string t=Text+" • "+e.TryGetWebMessageAsString();tray.Text=t.Substring(0,Math.Min(63,t.Length));};
    c.Navigate(url);
   }catch(Exception e){Log(e);tray.Text="Desktop Comfort • WebView2 unavailable";}
