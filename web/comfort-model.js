@@ -74,6 +74,16 @@ export function peakMinute(s, prefs) {
   return (start + (offset > 0 && offset < length ? offset : midpoint)) % 1440;
 }
 
+// Keep a gentle response around dusk even on a long winter night. The first
+// component changes fastest about 45 minutes in. The rest spans the night
+// up to the personal peak. Both have zero slope at the ends.
+function smartRise(elapsed, duration) {
+  const x = elapsed / duration;
+  const n = Math.max(2, duration / 45);
+  const twilight = 1 - (1 + n * x) * (1 - x) ** n;
+  return 0.45 * twilight + 0.55 * x * x * (3 - 2 * x);
+}
+
 export function warmthAt(s, m, prefs) {
   const night = !isDayAt(s, m);
   const { strength, dayStrength = 0, fade = 60, morningFade = 60,
@@ -83,12 +93,20 @@ export function warmthAt(s, m, prefs) {
   const peak = peakMinute(s, prefs);
   const before = span(start, peak), after = span(peak, end);
   const canRise = limit > 0 && before > 0 && after > 0;
-  const evening = envelope(start, end, m, canRise ? Math.min(before, fade) : fade,
-    canRise ? Math.min(after, morningFade) : morningFade);
+  const elapsed = span(start, m);
+  const smart = fade === "smart" && before > 0 && after > 0;
+  const rise = fade === "smart" ? 60 : fade;
+  const building = smart && elapsed < before;
+  const evening = building ? smartRise(elapsed, before) :
+    envelope(start, end, m, smart ? before : canRise ? Math.min(before, rise) : rise,
+      canRise || smart ? Math.min(after, morningFade) : morningFade);
   const base = dayStrength + (strength - dayStrength) * evening;
-  const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, fade, morningFade) : 0;
+  const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, rise, morningFade) : 0;
   const target = sleep ? base + (sleepStrength - base) * sleep : base;
-  const level = Math.round(target);
+  // Retain sub-percent progress in the display. Round to a native filter
+  // level only after the two channels have been combined.
+  const level = building && !sleep && dayStrength < strength
+    ? Math.min(strength - 0.1, Math.round(target * 10) / 10) : Math.round(target);
   const phase = sleep > 0 ? "Bedtime" : night ? "Evening" : "Day";
   const ramp = canRise ? envelope(start, end, m, before, after) : 0;
   // Bedtime is an absolute target. Blend out the extra channel with its fade.
@@ -97,9 +115,9 @@ export function warmthAt(s, m, prefs) {
   const atPeak = canRise && Math.floor(m) === peak;
   const amount = limit * (atPeak ? 1 : ramp * evening) * (1 - sleep);
   const extra = Math.max(0, Math.min(Math.round(amount), 500 - level,
-    atPeak ? 4 * level : 4 * level - 1, atPeak ? limit : limit - 1));
+    atPeak ? 4 * level : Math.ceil(4 * level) - 1, atPeak ? limit : limit - 1));
   return { theme: night ? "dark" : "light", phase, base: level,
-    amplifier: extra, strength: level + extra };
+    amplifier: extra, strength: Math.round(level + extra) };
 }
 
 export function scheduledLight(s, m, prefs) {

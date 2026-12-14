@@ -53,8 +53,8 @@
 .comfort-page .warmth-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .comfort-page output { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
 .comfort-page input[type=range] { width: 100%; margin: 10px 0 0; height: 40px; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; accent-color: var(--accent); }
-.comfort-page input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #b6c2cb, #d5ad79 65%, #bf5540); }
-.comfort-page input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #b6c2cb, #d5ad79 65%, #bf5540); }
+.comfort-page input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--track, var(--accent)) var(--fill, 0%), var(--line) var(--fill, 0%)); }
+.comfort-page input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--track, var(--accent)) var(--fill, 0%), var(--line) var(--fill, 0%)); }
 .comfort-page input[type=range]::-webkit-slider-thumb { appearance: none; height: 22px; width: 22px; margin-top: -8px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; box-shadow: 0 0 0 1px var(--muted); }
 .comfort-page input[type=range]::-moz-range-thumb { height: 15px; width: 15px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; }
 .comfort-page .warmth-endpoints { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
@@ -165,8 +165,11 @@
 .levels div{display:flex;justify-content:space-between;gap:4px}
 .levels output{color:#ffbb83;font-weight:650}
 .levels #demo-amp{color:#d0bcff}
-.levels meter{display:block;width:100%;height:8px;appearance:none;background:#383750;border-radius:8px}
-.levels meter::-webkit-meter-inner-element{display:block}
+#comfort-strength{--track:#ee9854}
+#comfort-amplifier{--track:#ab8bfc}
+.levels meter{display:block;width:100%;height:8px;appearance:none;background:transparent;border:0}
+.levels meter::-webkit-meter-inner-element{display:block;padding:0;height:8px}
+@media (forced-colors:active){.levels meter{appearance:auto}}
 .levels meter::-webkit-meter-bar{background:#383750;border:0;height:8px;border-radius:8px}
 .levels meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#ffc580,#ff8d5f);border-radius:8px}
 .levels #level-amp::-webkit-meter-optimum-value{background:linear-gradient(90deg,#a8a3ff,#d1adff)}

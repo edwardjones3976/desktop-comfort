@@ -305,3 +305,60 @@ test("legacy totals split without a jump to maximum at dusk", async () => {
   assert.throws(()=>comfortSettingsForAction(old,{action:"save",day:s.day,evening:s.evening,
     schedule:{zone:"UTC",peakTime:"25:10",scheduleMode:"fixed",dayOffset:0,eveningOffset:0}}));
 });
+
+test("Smart keeps building from dusk to the selected peak, including across midnight", () => {
+  const s = { day:"07:10", evening:"17:20" };
+  const p = { fade:"smart", peakTime:"03:40", strength:100, amplifier:400 };
+  let last = { base:0, amplifier:0, strength:0 };
+  for (let elapsed = 0; elapsed <= 620; elapsed++) {
+    const minute = (1040 + elapsed) % 1440;
+    const sample = warmthAt(s, minute, p);
+    assert.ok(sample.base >= last.base && sample.base - last.base < 1, "minute " + minute);
+    assert.ok(sample.amplifier >= last.amplifier);
+    assert.ok(sample.strength >= last.strength && sample.strength - last.strength <= 3);
+    assert.equal(sample.strength, Math.round(sample.base + sample.amplifier));
+    if (elapsed < 620 && sample.base) {
+      assert.ok(sample.base < 100 && sample.amplifier / 4 < sample.base);
+    }
+    last = sample;
+  }
+  assert.equal(last.strength, 500);
+  const [early, middle, late] = [1100, 1320, 60].map(m => warmthAt(s,m,p).base);
+  assert.ok(early > 10 && early < 40 && early < middle && middle < late && late < 100);
+  assert.equal(warmthAt(s,1100,{...p,fade:60}).base,100);
+  assert.equal(warmthAt(s,430,p).strength,0);
+});
+
+test("Smart adapts to the night without an amplifier and honors bedtime and short nights", () => {
+  const s = { day:"05:30", evening:"19:00" };
+  const p = { fade:"smart", dayStrength:10, strength:80, learnedPeak:"01:30" };
+  assert.equal(warmthAt(s,1140,p).base,10);
+  assert.equal(warmthAt(s,90,p).base,80);
+  assert.ok(warmthAt(s,1320,p).base < warmthAt(s,1320,{...p,learnedPeak:"22:30"}).base);
+  assert.equal(warmthAt(s,90,{...p,sleepEnabled:true,bedtime:"22:00",wake:"05:30",sleepStrength:110}).strength,110);
+  const short = { evening:"23:50",day:"00:10" };
+  assert.deepEqual([1430,1435,0,5,10].map(m=>warmthAt(short,m,p).strength),[10,45,80,45,10]);
+});
+
+test("Smart persists and matches the scheduler, manual mode and a fresh profile", async () => {
+  assert.equal(normalizeComfortSettings({}).fade,"smart");
+  assert.equal(normalizeComfortSettings({...comfortDefaults,fade:30}).fade,30);
+  const f=fixture({enabled:true,zone:"UTC",strength:90});
+  let date=new Date("2026-06-11T20:30:00Z");
+  f.deps.now=()=>date;
+  f.deps.learnedPeak=()=>"01:00";
+  const ctl=createComfortController(f.deps);
+  const saved=await ctl.set({action:"save",day:"06:00",evening:"20:00",
+    schedule:{scheduleMode:"fixed",dayOffset:0,eveningOffset:0,zone:"UTC",fade:"smart"}});
+  assert.equal(saved.saved,true);
+  assert.equal(saved.settings.fade,"smart");
+  const settings={...saved.settings,learnedPeak:"01:00"};
+  assert.equal(saved.applied.strength,warmthAt(saved.schedule,1230,settings).strength);
+  date=new Date("2026-06-12T00:08:15Z");
+  await ctl.tick();
+  const target=warmthAt(saved.schedule,8.25,settings).strength;
+  assert.equal((await ctl.get()).applied.strength,target);
+  assert.equal((await ctl.set({action:"dark"})).applied.strength,90);
+  assert.equal((await ctl.set({action:"resume"})).applied.strength,target);
+  assert.equal((await ctl.set({action:"off"})).applied.strength,0);
+});

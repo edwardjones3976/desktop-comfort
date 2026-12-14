@@ -1,5 +1,5 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=3";
-import {drawSky} from "./sky.js?v=3";
+import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=4";
+import {drawSky} from "./sky.js?v=4";
 
 
 const $ = (id) => document.getElementById(id);
@@ -8,7 +8,7 @@ const amplifier = $("comfort-amplifier");
 let warmth = strength.valueAsNumber, boost = 0;
 const timing=$("comfort-timing"), peak=$("comfort-peak");
 const demo=$("demo-screen");
-let onScreen=false, demoTimer, point;
+let onScreen=false, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
 let state = null, busy = false, uncertain = false, editVersion = 0, dirtySchedule = false;
 let pendingStrength = null, strengthDirty = false, dragging = false, settleTimer, minuteTimer;
@@ -19,10 +19,11 @@ const scrub = $("comfort-scrub"), autoplay = $("comfort-autoplay");
 const [fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength] =
   ["fade","morning-fade","day-strength","sleep-enabled","bedtime","wake","sleep-strength"].map(id=>$("comfort-"+id));
 scheduleFields.push(timing,peak,fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength);
+fade.add(new Option("Smart · until peak", "smart"));
 for (const input of [fade,morningFade]) {
   for (const n of [0,15,30,60,90,120]) input.add(new Option(n ? n+" min" : "Instant",n));
 }
-let scrubbing=false, locating=false, playing=false, playbackTimer, elapsed=0;
+let scrubbing=false, locating=false, playing=false, playbackFrame, elapsed=0;
 let timelineSchedule, prefs, plot, graphKey, eventKey;
 const scheduleDraft = () => ({
   peakTime: timing.value==="custom" ? peak.value : null,
@@ -30,7 +31,7 @@ const scheduleDraft = () => ({
   latitude:Number.isFinite(latitude.valueAsNumber) ? latitude.valueAsNumber : null,
   longitude:Number.isFinite(longitude.valueAsNumber) ? longitude.valueAsNumber : null,
   dayOffset:dayOffset.valueAsNumber, eveningOffset:eveningOffset.valueAsNumber,
-  fade:Number(fade.value), morningFade:Number(morningFade.value), dayStrength:dayStrength.valueAsNumber,
+  fade:fade.value==="smart" ? "smart" : Number(fade.value), morningFade:Number(morningFade.value), dayStrength:dayStrength.valueAsNumber,
   sleepEnabled:sleepEnabled.checked, bedtime:bedtime.value, wake:wake.value, sleepStrength:sleepStrength.valueAsNumber
 });
 const canvas=$("sky");
@@ -54,8 +55,9 @@ function timeline() {
     plot=drawSky(canvas,s,prefs);
     graphKey=key;
   }
+  $("fade-mode").hidden = prefs.fade!=="smart";
   const marks=[["Day",s.day],["Evening",s.evening]];
-  if(boost && warmth)marks.push(["Peak",peakClock]);
+  if((boost || prefs.fade==="smart") && warmth)marks.push(["Peak",peakClock]);
   if(prefs.sleepEnabled)marks.push(["Bed",prefs.bedtime],["Wake",prefs.wake]);
   if(eventKey!==JSON.stringify(marks)){
     eventKey=JSON.stringify(marks);
@@ -68,7 +70,7 @@ function timeline() {
   }
   $("comfort-solar-times").textContent = !valid ? "Invalid schedule. Showing saved times."
     : s.fallback ? "Solar times unavailable. Using fixed hours."
-    : boost && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
+    : (boost || prefs.fade==="smart") && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
   renderTimelineMinute();
   const nextDay = !isDayAt(saved,saved.minute);
   const tomorrow = clockMinutes(nextDay?saved.day:saved.evening)<=saved.minute;
@@ -98,11 +100,13 @@ function renderTimelineMinute() {
     orb.classList.toggle("moon",point.theme==="dark");
   }
   $("comfort-now").disabled=!scrubbing;
-  $("demo-base").previousElementSibling.textContent = point.phase==="Day" ? "Day warmth" :
+  $("base-label").textContent = point.phase==="Day" ? "Day warmth" :
     point.phase==="Bedtime" ? "Bedtime warmth" : "Evening strength";
-  $("level-base").max = Math.max(100,point.base);
+  $("level-base").max = point.base>100 ? 500 : 100;
   $("demo-base").value=point.base+"%";
   $("demo-amp").value="+"+point.amplifier+"%";
+  strength.style.setProperty("--fill",Math.min(100,point.base)+"%");
+  amplifier.style.setProperty("--fill",point.amplifier/4+"%");
   $("level-base").value=point.base;
   $("level-amp").value=point.amplifier;
   $("sample-clock").textContent=clock;
@@ -130,6 +134,7 @@ function applyPreviewTint(value) {
 }
 
 function renderWarmth(value, extra) {
+  strength.step = scrubbing ? "0.1" : "1";
   strength.value = Math.min(100, value);
   amplifier.value = extra;
   $("comfort-strength-label").value = value + "%";
@@ -155,7 +160,8 @@ function controls() {
   peak.required=!peak.disabled;
   $("peak-field").hidden=timing.value!=="custom";
   $("learning-info").hidden=timing.value==="custom";
-  demo.disabled=blocked && !onScreen;
+  demo.disabled=(blocked || adjusting) && !onScreen;
+  $("warmth-title").textContent=scrubbing ? "Preview levels" : "Warmth limits";
   $("bed-fields").hidden=!sleepEnabled.checked;
   for (const field of [bedtime,wake,sleepStrength]){
     field.required=sleepEnabled.checked;
@@ -221,7 +227,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void refresh(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=3";
+import { createComfortController } from "./controller.js?v=4";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -270,13 +276,35 @@ const engine=createComfortController({
  write:s=>host.Save(JSON.stringify(s,null,2)),
  capture:()=>({foreground:{pid:host.Active()?1:0}}),
  warmth:()=>{const strength=host.Warmth();return {active:strength>0,strength}},
- setWarmth:v=>host.Warm(v),
+ async setWarmth(value, previous) {
+   // Ease larger automatic corrections after a resume or a changed schedule.
+   // Small steps, manual presets and releasing the tint stay immediate.
+   if (previous && Math.abs(value-previous)>8) {
+     const start=performance.now();
+     let last=previous;
+     adjusting=true;
+     demo.disabled=true;
+     try {
+       while (true) {
+         await new Promise(resolve=>setTimeout(resolve,32));
+         const x=(performance.now()-start)/900;
+         if (x>=1) break;
+         const next=Math.round(previous+(value-previous)*x*x*(3-2*x));
+         if (next!==last) { host.Warm(next); last=next; }
+       }
+     } finally {
+       adjusting=false;
+       controls();
+     }
+   }
+   host.Warm(value);
+ },
  setTheme:v=>host.Theme(v||""),
  audit:()=>{}
 });
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- host.Report(JSON.stringify({timeline:3,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
+ host.Report(JSON.stringify({timeline:4,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
  chrome.webview.postMessage(status);
  return s;
 }
@@ -403,18 +431,30 @@ function editSchedule() {
   dirtySchedule = true; editVersion++; wake.setCustomValidity(""); evening.setCustomValidity(""); controls(); timeline();
 }
 for (const input of [day, evening, ...scheduleFields]) input.addEventListener("input", editSchedule);
-function syncPlaybackTimer(){
-  clearTimeout(playbackTimer);
-  if(!playing || document.hidden)return;
-  playbackTimer=setTimeout(()=>{
-    const peak=peakMinute(timelineSchedule,prefs);
-    const ahead=(peak-scrub.valueAsNumber+1440)%1440;
-    const step=boost && ahead>0 && ahead<5 ? ahead : 5;
-    if((elapsed+=step)>=1440){setPlayback(false,true);return;}
-    scrub.value=(scrub.valueAsNumber+step)%1440;
-    renderTimelineMinute();
-    syncPlaybackTimer();
-  },boost && scrub.valueAsNumber===peakMinute(timelineSchedule,prefs)?650:75);
+function syncPlayback() {
+  cancelAnimationFrame(playbackFrame);
+  if (!playing || document.hidden) return;
+  // Keep the day near 22 seconds at any refresh rate. Yield at the peak
+  // even when the browser coalesces several frames.
+  const minutesPerMs = 1 / 15;
+  let last = performance.now();
+  function frame(now) {
+    if (!playing || document.hidden) return;
+    const due = Math.floor((now - last) * minutesPerMs);
+    if (due > 0) {
+      const peak = peakMinute(timelineSchedule, prefs);
+      const ahead = (peak - scrub.valueAsNumber + 1440) % 1440;
+      const hit = (boost || prefs.fade === "smart") && ahead > 0 && ahead <= due;
+      const step = hit ? ahead : due;
+      elapsed += step;
+      if (elapsed >= 1440) { setPlayback(false,true); return; }
+      last = hit ? now + 600 : last + step / minutesPerMs;
+      scrub.value = (scrub.valueAsNumber + step) % 1440;
+      renderTimelineMinute();
+    }
+    playbackFrame = requestAnimationFrame(frame);
+  }
+  playbackFrame = requestAnimationFrame(frame);
 }
 function setPlayback(enabled,now=false) {
   playing=enabled;
@@ -422,7 +462,7 @@ function setPlayback(enabled,now=false) {
   autoplay.textContent=enabled?"Ⅱ Pause":elapsed?"▶ Resume":"▶ Play day";
   autoplay.setAttribute("aria-pressed",String(enabled));
   scrubbing=!now;
-  controls();preview();syncPlaybackTimer();
+  controls();preview();syncPlayback();
 }
 function seek(){elapsed=0;setPlayback(false);}
 autoplay.addEventListener("click",()=>setPlayback(!playing));
@@ -451,9 +491,9 @@ $("comfort-enabled").addEventListener("change", () => void apply({ action: $("co
 modes.forEach((input) => input.addEventListener("change", () => { preview(); void apply({ action: input.value }); }));
 $("comfort-refresh").addEventListener("click", () => void refresh());
 document.addEventListener("visibilitychange", () => {
-  syncPlaybackTimer();
+  syncPlayback();
   if (!document.hidden) void refresh(); else { setPlayback(false,true); clearTimeout(minuteTimer); }
 });
-window.addEventListener("pagehide", () => clearTimeout(playbackTimer));
-window.addEventListener("pageshow", (event) => { if (event.persisted) { syncPlaybackTimer(); void refresh(); } });
+window.addEventListener("pagehide", () => cancelAnimationFrame(playbackFrame));
+window.addEventListener("pageshow", (event) => { if (event.persisted) { syncPlayback(); void refresh(); } });
 void window.tick();

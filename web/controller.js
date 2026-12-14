@@ -1,5 +1,5 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=3";
+import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=4";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;
@@ -10,7 +10,7 @@ function lightingOptions(s) {
   const validSleep = validTime(s.bedtime) && validTime(s.wake) && s.bedtime !== s.wake;
   return {
     peakTime: validTime(s.peakTime) ? s.peakTime : null,
-    fade: validFade(s.fade) ? s.fade : 60,
+    fade: s.fade === "smart" || validFade(s.fade) ? s.fade : 60,
     morningFade: validFade(s.morningFade) ? s.morningFade : 60,
     dayStrength: validStrength(s.dayStrength) ? s.dayStrength : 0,
     sleepEnabled: s.sleepEnabled === true && validSleep && validStrength(s.sleepStrength),
@@ -29,7 +29,7 @@ function scheduleOptions(s) {
 
 export function normalizeComfortSettings(saved) {
   if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
-    return { ...comfortDefaults };
+    return { ...comfortDefaults, fade: "smart" };
   }
   return { enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
     amplifier: validAmplifier(saved.amplifier) ? saved.amplifier : Math.max(0, saved.strength - 100),
@@ -127,7 +127,10 @@ export function createComfortController(deps) {
       await deps.setTheme(wanted.theme);
       applied = { theme: wanted.theme, strength: wanted.strength ? null : 0, verifiedAt: now().toISOString() };
     }
-    if (wanted.strength) await deps.setWarmth(wanted.strength);
+    if (wanted.strength) {
+      const soften = settings.fade === "smart" && !settings.override && warm.active;
+      await deps.setWarmth(wanted.strength, soften ? warm.strength : null);
+    }
     applied = { ...wanted, verifiedAt: now().toISOString() };
     pendingReason = null;
     problem = null;

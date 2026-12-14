@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=3">
-  <script src="/comfort.js?v=3" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=4">
+  <script src="/comfort.js?v=4" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -31,8 +31,8 @@
     <div class="ticks" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>Noon</span><span>6 PM</span><span>12 AM</span></div>
     <div class="demo-readout">
       <div class="levels">
-        <div><span>Evening strength</span><output id="demo-base" aria-live="off"></output></div>
-        <meter id="level-base" min="0" max="100" aria-label="Evening strength at preview time"></meter>
+        <div><span id="base-label">Evening strength</span><output id="demo-base" aria-live="off"></output></div>
+        <meter id="level-base" min="0" max="100" aria-labelledby="base-label"></meter>
         <div><span>Warmth amplifier</span><output id="demo-amp" aria-live="off"></output></div>
         <meter id="level-amp" min="0" max="400" aria-label="Amplifier at preview time"></meter>
       </div>
@@ -65,7 +65,7 @@
         </div>
       </section>
       <section aria-labelledby="warmth-title" class="comfort-section">
-        <div class="comfort-section-heading"><div><h2 id="warmth-title">Warmth limits</h2></div></div>
+        <div class="comfort-section-heading"><div><h2 id="warmth-title">Warmth limits</h2><p id="fade-mode" hidden>Smart fade</p></div></div>
         <div class="comfort-section-body">
           <div class="warmth-heading"><label for="comfort-strength">Evening strength</label><output id="comfort-strength-label" for="comfort-strength" aria-live="off">85%</output></div>
           <input id="comfort-strength" type="range" min="0" max="100" step="1" value="85" aria-describedby="warmth-state warmth-preview-state" disabled>
