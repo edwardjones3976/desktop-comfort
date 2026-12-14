@@ -1,5 +1,5 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=5";
-import {drawSky} from "./sky.js?v=5";
+import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=6";
+import {drawSky} from "./sky.js?v=6";
 
 
 const $ = (id) => document.getElementById(id);
@@ -8,6 +8,7 @@ const amplifier = $("comfort-amplifier");
 let warmth = strength.valueAsNumber, boost = 0;
 const timing=$("comfort-timing"), peak=$("comfort-peak");
 const demo=$("demo-screen");
+const useWarmth=$("use-warmth"), restoreWarmth=$("restore-warmth");
 let onScreen=false, adjusting=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
 let state = null, busy = false, uncertain = false, savedSchedule, dirtySchedule = false;
@@ -59,7 +60,12 @@ function timeline() {
     plot=drawSky(canvas,s,prefs);
     graphKey=key;
   }
-  $("fade-mode").hidden = !smartFade(prefs);
+  const held = state.settings.override === "dark";
+  $("warmth-title").textContent = held ? "Manual warmth" : "Peak warmth";
+  $("fade-mode").textContent = held ? "Evening · " + (warmth + boost)
+    : smartFade(prefs) ? "Smart fade" : "Fixed fade";
+  useWarmth.textContent = held ? "Resume schedule" : "Use now · " + (warmth + boost);
+  useWarmth.title = held ? "Return to Automatic" : "Switch to Evening and hold both slider values";
   const solar = prefs.scheduleMode === "solar" && !s.fallback;
   const marks=[[solar && !prefs.dayOffset ? "Sunrise" : "Day",s.day],
     [solar && !prefs.eveningOffset ? "Sunset" : "Evening",s.evening]];
@@ -111,15 +117,12 @@ function renderTimelineMinute() {
   $("level-base").max = point.base>100 ? 500 : 100;
   $("demo-base").value=point.base+"%";
   $("demo-amp").value="+"+point.amplifier+"%";
-  strength.style.setProperty("--fill",Math.min(100,point.base)+"%");
-  amplifier.style.setProperty("--fill",point.amplifier/4+"%");
   $("level-base").value=point.base;
   $("level-amp").value=point.amplifier;
   $("sample-clock").textContent=clock;
   $("sample-theme").textContent=point.theme==="dark"?"Dark":"Light";
   $("comfort-preview").dataset.theme=point.theme;
   $("comfort-preview").setAttribute("aria-label",clock+" · "+point.phase+" · Warmth "+point.strength);
-  if(scrubbing)renderWarmth(point.base,point.amplifier);
   if(onScreen){
     try{
       host.Demo(point.strength);
@@ -140,14 +143,15 @@ function applyPreviewTint(value) {
 }
 
 function renderWarmth(value, extra) {
-  strength.step = amplifier.step = scrubbing ? "0.1" : "1";
+  strength.style.setProperty("--fill",value+"%");
+  amplifier.style.setProperty("--fill",extra/4+"%");
   strength.value = Math.min(100, value);
   amplifier.value = extra;
   $("comfort-strength-label").value = value + "%";
   strength.setAttribute("aria-valuetext", value + "%");
   $("comfort-amplifier-label").value = "+" + extra + "%";
-  $("comfort-amplifier-note").textContent = !scrubbing && extra > 4*value
-    ? "Limited to +" + (4*value) + "% by Evening strength." : "";
+  $("comfort-amplifier-note").textContent = state?.settings.override !== "dark" && extra > 4*value
+    ? "Scheduled maximum +" + (4*value) + "%." : "";
   amplifier.setAttribute("aria-valuetext", "+" + extra + "%");
 }
 
@@ -160,6 +164,8 @@ function controls() {
   const blocked = !state || busy || state.busy || uncertain;
   $("comfort-enabled").disabled = blocked;
   modes.forEach((input) => { input.disabled = blocked || !state?.settings.enabled; });
+  useWarmth.disabled = blocked || strengthDirty || !state?.settings.enabled;
+  restoreWarmth.disabled = blocked || strengthDirty || dirtySchedule || (state.atDefaults && !state.canUndo);
   day.disabled = evening.disabled = !state;
   scheduleFields.forEach((field) => { field.disabled = !state; });
   peak.disabled=!state || timing.value!=="custom";
@@ -167,7 +173,6 @@ function controls() {
   $("peak-field").hidden=timing.value!=="custom";
   $("learning-info").hidden=timing.value==="custom";
   demo.disabled=(blocked || adjusting) && !onScreen;
-  $("warmth-title").textContent=scrubbing ? "Preview levels" : "Warmth limits";
   $("bed-fields").hidden=!sleepEnabled.checked;
   for (const field of [bedtime,wake,sleepStrength]){
     field.required=sleepEnabled.checked;
@@ -180,12 +185,13 @@ function controls() {
   $("comfort-locate").disabled = !state || locating;
   latitude.required = longitude.required = scheduleMode.value === "solar";
   $("comfort-save").disabled = blocked || !dirtySchedule;
+  $("discard-schedule").hidden = !dirtySchedule;
+  $("restore-note").hidden = !dirtySchedule || (state?.atDefaults && !state?.canUndo);
+  $("discard-schedule").disabled = blocked;
   // Warmth stays editable during its own operation; later values replace the pending value.
-  strength.disabled = !state || uncertain || Boolean(state.busy) || scrubbing;
+  strength.disabled = !state || uncertain || Boolean(state.busy) || onScreen;
   amplifier.disabled = strength.disabled;
   autoplay.disabled = !state;
-  $("warmth-state").hidden = scrubbing;
-  $("warmth-preview-state").hidden = !scrubbing;
   $("schedule-state").textContent = dirtySchedule ? "Unsaved changes" : "";
 }
 
@@ -215,8 +221,12 @@ function render(result) {
       (Number.isInteger(applied.strength) ? "Warmth " + applied.strength : "Tint unverified")
     : !s.enabled && !result.problem ? "Off" : result.status;
   $("appearance-note").textContent = s.override ? "Manual override" : "";
+  restoreWarmth.textContent = result.canUndo ? "Undo restore" : "Restore defaults";
+  restoreWarmth.title = result.canUndo ? "Restore your previous levels, mode and fades"
+    : "Automatic · Smart fades · " + result.defaults.strength + "% and +" + result.defaults.amplifier + "%";
 
-  $("warmth-state").textContent = strengthDirty ? "Saving…" : result.pendingReason ? "Pending" : "";
+  $("warmth-state").textContent = strengthDirty ? "Saving…" : result.pendingReason ? "Pending"
+    : result.canUndo ? "Defaults restored" : "";
   const recovery = result.problem
     || (result.pendingReason === "desktop-unavailable"
       ? "Open Desktop Comfort in your signed-in Windows desktop."
@@ -234,7 +244,7 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void refresh(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=5";
+import { createComfortController } from "./controller.js?v=6";
 const host=chrome.webview.hostObjects.sync.display;
 const historyKey="comfort-night-hours-v1";
 function historyFor(schedule, active=false) {
@@ -255,6 +265,7 @@ function stopDemo(message="") {
   if(!onScreen)return;
   clearTimeout(demoTimer);
   onScreen=false;
+  controls();
   try{host.EndDemo();}catch(e){message=e.message;}
   demo.textContent="Try on screen";
   demo.setAttribute("aria-pressed","false");
@@ -267,6 +278,7 @@ demo.onclick=()=>{
   try{
     host.BeginDemo(point.strength);
     onScreen=true;
+    controls();
     demo.textContent="End demo";
     demo.setAttribute("aria-pressed","true");
     $("demo-notice").textContent="Screen preview · Esc to restore";
@@ -311,7 +323,7 @@ const engine=createComfortController({
 });
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- host.Report(JSON.stringify({timeline:5,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
+ host.Report(JSON.stringify({timeline:6,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
  chrome.webview.postMessage(status);
  return s;
 }
@@ -425,17 +437,24 @@ window.addEventListener("pointercancel", () => { if (dragging) { dragging = fals
 for (const slider of [strength, amplifier]) {
   slider.addEventListener("pointerdown", () => { dragging = true; clearTimeout(settleTimer); });
   slider.addEventListener("input", () => {
-    if (scrubbing) return;
     warmth = strength.valueAsNumber; boost = amplifier.valueAsNumber;
-    controls();
+    if (scrubbing) setPlayback(false,true);
     strengthDirty = true;
+    controls();
     preview();
-    $("warmth-state").textContent = "Warmth change pending";
+    $("warmth-state").textContent = "Saving…";
     clearTimeout(settleTimer);
     if (!dragging) settleTimer = setTimeout(submitWarmth, 167);
   });
   slider.addEventListener("blur", () => { if (strengthDirty && !dragging) submitWarmth(); });
 }
+$("discard-schedule").onclick = () => {
+  dirtySchedule = false;
+  wake.setCustomValidity("");
+  evening.setCustomValidity("");
+  $("comfort-feedback").textContent = "";
+  render(state);
+};
 function editSchedule() {
   dirtySchedule = JSON.stringify(scheduleInput()) !== savedSchedule;
   if (!busy) $("comfort-feedback").textContent = "";
@@ -476,6 +495,14 @@ function setPlayback(enabled,now=false) {
   controls();preview();syncPlayback();
 }
 function seek(){elapsed=0;setPlayback(false);}
+useWarmth.onclick = () => {
+  setPlayback(false, true);
+  void apply({ action: state.settings.override === "dark" ? "resume" : "dark" });
+};
+restoreWarmth.onclick = () => {
+  setPlayback(false, true);
+  void apply({ action: state.canUndo ? "undoDefaults" : "defaults" });
+};
 autoplay.addEventListener("click",()=>setPlayback(!playing));
 scrub.addEventListener("input",seek);
 $("comfort-now").addEventListener("click",()=>setPlayback(false,true));

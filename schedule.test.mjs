@@ -415,3 +415,68 @@ test("Smart morning saves, resumes at the current point and releases warmth at s
   await ctl.tick();
   assert.deepEqual(f.calls.slice(-2),[["warmth",0],["theme","light"]]);
 });
+
+test("Evening holds exact slider values across a restart, then resumes the current schedule", async () => {
+  const f=fixture({enabled:true,zone:"UTC",fade:"smart",morningFade:"smart",peakTime:"03:00"});
+  let date = new Date("2026-01-22T12:00:00Z");
+  f.deps.now=()=>date;
+  const ctl=createComfortController(f.deps);
+  await ctl.set({action:"strength",strength:100,amplifier:400});
+  assert.equal((await ctl.set({action:"dark"})).applied.strength,500);
+  const restarted=createComfortController(f.deps);
+  await restarted.tick();
+  assert.equal((await restarted.get()).applied.strength,500);
+  assert.equal((await restarted.set({action:"strength",strength:20,amplifier:350})).applied.strength,370);
+  assert.equal((await restarted.set({action:"light"})).applied.strength,0);
+  assert.equal((await restarted.set({action:"dark"})).applied.strength,370);
+  const active=await restarted.set({action:"resume"});
+  assert.equal(active.applied.strength,0);
+  assert.equal(active.settings.strength,20);
+  assert.equal(active.settings.amplifier,350);
+  date=new Date("2026-01-23T03:00:00Z");
+  await restarted.tick();
+  assert.equal((await restarted.get()).applied.strength,100);
+});
+
+test("Restore defaults changes only warmth and mode, and undo restores custom levels and fades", async () => {
+  const personal={strength:100,amplifier:400};
+  const f=fixture({enabled:true,zone:"UTC",scheduleMode:"solar",latitude:40,longitude:0,
+    dayOffset:5,eveningOffset:15,peakTime:"03:40",strength:70,amplifier:240,override:"dark",
+    dayStrength:12,fade:0,morningFade:30,sleepEnabled:true,bedtime:"22:00",wake:"03:00",
+    sleepStrength:60,warmthDefaults:personal});
+  f.deps.now=()=>new Date("2026-05-21T12:00:00Z");
+  const ctl=createComfortController(f.deps);
+  const before=(await ctl.get()).settings;
+  const reset=await ctl.set({action:"defaults"});
+  assert.deepEqual(reset.settings,{...before,...personal,fade:"smart",morningFade:"smart",override:null});
+  assert.equal(reset.applied.strength,12);
+  assert.equal(reset.atDefaults,true);
+  assert.equal(reset.canUndo,true);
+  await ctl.tick();
+  const previous=await ctl.set({action:"undoDefaults"});
+  assert.deepEqual(previous.settings,before);
+  assert.equal(previous.applied.strength,310);
+  await ctl.set({action:"defaults"});
+  await ctl.set({action:"strength",strength:40,amplifier:70});
+  assert.equal((await ctl.get()).canUndo,false);
+  assert.equal((await ctl.set({action:"undoDefaults"})).ok,false);
+  assert.equal(f.settings().strength,40);
+});
+
+test("New profiles and invalid local defaults keep the standard opt-in settings", async () => {
+  const fresh=normalizeComfortSettings({});
+  assert.equal(fresh.strength,85);
+  assert.equal(fresh.amplifier,0);
+  assert.equal(fresh.enabled,false);
+  for (const warmthDefaults of [undefined,null,{strength:101,amplifier:400},{strength:100,amplifier:-1}]) {
+    const f=fixture({enabled:false,fade:90,morningFade:15,strength:60,amplifier:100,warmthDefaults});
+    const saved=await f.controller.get();
+    assert.equal(saved.settings.fade,90);
+    assert.equal(saved.settings.morningFade,15);
+    const result=await f.controller.set({action:"defaults"});
+    assert.equal(result.settings.strength,85);
+    assert.equal(result.settings.amplifier,0);
+    assert.equal(result.settings.enabled,false);
+    assert.deepEqual(f.calls,[]);
+  }
+});

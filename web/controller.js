@@ -1,11 +1,20 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=5";
+import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=6";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;
 const bounded = (n, max) => Number.isFinite(n) && Math.abs(n) <= max;
 const validAmplifier = n => Number.isInteger(n) && n >= 0 && n <= 400;
 const validFade = n => n === "smart" || [0, 15, 30, 60, 90, 120].includes(n);
+const smartFades = { fade: "smart", morningFade: "smart" };
+const factoryWarmth = { strength: comfortDefaults.strength, amplifier: 0 };
+function warmthProfile({ strength, amplifier = 0, fade, morningFade, override }) {
+  return { strength, amplifier, fade, morningFade, override };
+}
+function defaultProfile(s) {
+  return { ...(s.warmthDefaults || factoryWarmth), ...smartFades, override: null };
+}
+const matchesDefaults = (s, defaults) => Object.keys(defaults).every(k => s[k] === defaults[k]);
 function lightingOptions(s) {
   const validSleep = validTime(s.bedtime) && validTime(s.wake) && s.bedtime !== s.wake;
   return {
@@ -29,9 +38,12 @@ function scheduleOptions(s) {
 
 export function normalizeComfortSettings(saved) {
   if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
-    return { ...comfortDefaults, fade: "smart", morningFade: "smart" };
+    return { ...comfortDefaults, ...factoryWarmth, ...smartFades };
   }
-  return { enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
+  const defaults = saved.warmthDefaults;
+  const personal = validStrength(defaults?.strength) && defaults.strength <= 100 && validAmplifier(defaults.amplifier);
+  return { ...(personal && { warmthDefaults: { strength: defaults.strength, amplifier: defaults.amplifier } }),
+    enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
     amplifier: validAmplifier(saved.amplifier) ? saved.amplifier : Math.max(0, saved.strength - 100),
     override: ["light", "dark"].includes(saved.override) ? saved.override : null, ...scheduleOptions(saved) };
 }
@@ -82,6 +94,7 @@ export function createComfortController(deps) {
   const now = deps.now || (() => new Date());
   let busy = false;
   let retryAt = 0;
+  let undoDefaults = null;
   let applied = { theme: null, strength: null, verifiedAt: null };
   let pendingReason = null;
   let problem = null;
@@ -102,7 +115,9 @@ export function createComfortController(deps) {
     const settings = await read();
     const warm = deps.warmth();
     const { theme, strength } = target(settings);
-    return { ok: !problem, settings, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
+    const defaults = defaultProfile(settings);
+    const atDefaults = matchesDefaults(settings, defaults);
+    return { ok: !problem, settings, defaults, atDefaults, canUndo: atDefaults && !!undoDefaults, schedule: scheduleFor(settings, now()), preset: desktopComfortPreset(settings, now()), requested: { theme, strength },
       applied: { ...applied, strength: warm.active ? warm.strength : (applied.strength === 0 ? 0 : null) },
       warmthActive: warm.active, status, pendingReason, problem, busy };
   }
@@ -154,12 +169,24 @@ export function createComfortController(deps) {
       busy = true;
       let saved = false;
       try {
-        const settings = comfortSettingsForAction(await read(), body);
+        const previous = await read();
+        let settings;
+        if (body?.action === "defaults") {
+          settings = { ...previous, ...defaultProfile(previous) };
+        } else if (body?.action === "undoDefaults") {
+          if (!undoDefaults || !matchesDefaults(previous, defaultProfile(previous))) {
+            throw new Error("The warmth settings have changed.");
+          }
+          settings = { ...previous, ...undoDefaults };
+        } else {
+          settings = comfortSettingsForAction(previous, body);
+        }
         await deps.write(settings);
+        undoDefaults = body.action === "defaults" ? warmthProfile(previous) : null;
         saved = true;
         problem = null;
         retryAt = 0;
-        if (!settings.enabled && ["save", "strength"].includes(body.action)) {
+        if (!settings.enabled && ["save", "strength", "defaults", "undoDefaults"].includes(body.action)) {
           return { ...await snapshot(), busy: false, saved, message: "Preference saved. Desktop Comfort remains off." };
         }
         await apply(settings);

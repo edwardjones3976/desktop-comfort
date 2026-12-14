@@ -17,11 +17,19 @@ Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or sol
 
 Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases the display effect. To disable automatic launch, remove its shortcut from the current user's Startup folder.
 
+## Warmth controls
+
+**Automatic** follows the schedule. The sliders show your saved peak settings. The timeline meters show the levels at the selected time. Playing or dragging the timeline leaves the sliders alone.
+
+**Use now** selects Evening and holds the exact sum of both sliders, including 100% and +400% for a total of 500. This switches Windows to dark mode and persists across restarts. **Resume schedule** returns to Automatic with your current slider values. **Day** keeps the screen neutral.
+
+**Restore defaults** returns to Automatic, both Smart fades and this computer’s default peak values. Fresh installations use 85% and +0%. Location, peak timing, daytime warmth, bedtime and the on/off switch stay as configured. **Undo restore** brings back the previous mode, levels and fades until the next settings change or app restart. Save or discard pending schedule edits before restoring.
+
 ## Preview and peak timing
 
-Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. A lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
+Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. In Automatic, a lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
 
-**Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise. The filled tracks show scheduled warmth while the slider handles set the limits.
+**Evening fade → Smart · until peak** spreads the rise across the actual night. The first part follows dusk, then the bar continues toward the selected or learned peak. An earlier peak shortens the rise.
 
 **Morning fade → Smart · from peak** eases both bars down to the start of day. The amplifier fades slightly faster. At sunrise (or your chosen day start) it reaches zero and the base reaches Day warmth. Both fades adapt to the selected or learned peak. New profiles start with both set to Smart. Existing fixed durations, Instant, bedtime tint and manual presets remain available.
 

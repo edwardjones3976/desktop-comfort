@@ -57,9 +57,12 @@
 .comfort-page input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--track, var(--accent)) var(--fill, 0%), var(--line) var(--fill, 0%)); }
 .comfort-page input[type=range]::-webkit-slider-thumb { appearance: none; height: 22px; width: 22px; margin-top: -8px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; box-shadow: 0 0 0 1px var(--muted); }
 .comfort-page input[type=range]::-moz-range-thumb { height: 15px; width: 15px; background: var(--accent); border: 4px solid var(--surface); border-radius: 50%; }
-.comfort-page .warmth-endpoints { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+.warmth-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 10px }
+.comfort-page #use-warmth:enabled { background:var(--selected); border-color:var(--focus); font-weight:600 }
+.comfort-page #use-warmth:hover:enabled { border-color:var(--text) }
+.comfort-page #warmth-panel input[type=range] { margin:0; display:block }
 .comfort-page .warmth-amplifier { width: 100%; margin-top: 14px; }
-.comfort-page #warmth-state { margin-top: 10px; min-height: 21px; }
+.comfort-page #warmth-state:empty { display:none }
 .comfort-page .comfort-times { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .comfort-page .comfort-times label { display: grid; gap: 8px; min-width: 0; }
 .comfort-page .comfort-times input:not([type=time]), .comfort-page .comfort-times select { min-width: 0; width: 100%; min-height: 44px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px; }
