@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+
+import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController } from "./web/controller.js";
+import { nextComfortChange, scheduleFor, clockMinutes, scheduledLight } from "./web/comfort-model.js";
+
+test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
+  const schedule = { day: "08:00", evening: "20:00" };
+  const at = (time) => scheduledLight(schedule, clockMinutes(time), {strength:500}).strength;
+  assert.deepEqual(["12:00", "20:00", "20:30", "21:00", "00:00", "07:30", "08:00"].map(at),
+    [0, 0, 250, 500, 500, 250, 0]);
+  const shortNight = { day: "00:15", evening: "23:45" };
+  assert.deepEqual([1430, 0, 10, 15].map((minute) => scheduledLight(shortNight, minute, {strength:85}).strength),
+    [22, 85, 22, 0]);
+});
+
+test("solar schedule uses selected zone, seasonal daylight, offsets and polar fallback", () => {
+  const s = { ...comfortDefaults, enabled: true, zone: "America/Los_Angeles", scheduleMode: "solar", latitude: 34.05, longitude: -118.24, dayOffset: 0, eveningOffset: 0 };
+  const summer = new Date("2026-06-21T19:00:00Z"), winter = new Date("2026-12-21T20:00:00Z");
+  const june = scheduleFor(s, summer), december = scheduleFor(s, winter);
+  assert.equal(june.minute, 720);
+  assert.equal(december.minute, 720);
+  assert.ok(clockMinutes(june.day) < 370 && clockMinutes(june.evening) > 1190);
+  assert.ok(clockMinutes(december.evening) < 1030);
+  assert.equal(clockMinutes(scheduleFor({ ...s, dayOffset: 30 }, summer).day), clockMinutes(june.day) + 30);
+  assert.equal(scheduleFor({ ...s, latitude: 89 }, summer).fallback, true);
+  assert.equal(desktopComfortPreset(s, summer), "light");
+  assert.equal(desktopComfortPreset({ ...s, override: "dark" }, summer), "dark");
+  for (const invalid of [{ zone: "Invalid/Zone" }, { latitude: 91 }, { eveningOffset: 121 }]) {
+    assert.throws(() => comfortSettingsForAction(s, { action: "save", day: s.day, evening: s.evening, schedule: { ...s, ...invalid } }));
+  }
+});
+
+const at = (h, m = 0) => new Date(2026, 10, 12, h, m);
+function fixture(settings = {}) {
+  let stored = { ...comfortDefaults, ...settings }, warm = { active: false, strength: null };
+  const calls = [], audits = [];
+  const deps = {
+    now: () => at(21), read: async () => stored, write: async (value) => { stored = value; },
+    capture: async () => ({ foreground: { pid: 42 }, game: { detected: false } }),
+    warmth: () => warm,
+    setWarmth: async (strength) => { calls.push(["warmth", strength]); warm = { active: strength > 0, strength }; },
+    setTheme: async (theme) => { calls.push(["theme", theme]); }, audit: async (entry) => audits.push(entry)
+  };
+  return { deps, calls, audits, controller: createComfortController(deps), settings: () => stored };
+}
+
+test("Automatic rechecks the schedule after desktop detection crosses a boundary", async () => {
+  for (const [before, after, theme] of [[at(6, 59), at(7), "light"], [at(19, 59), at(20), "dark"]]) {
+    const f = fixture({ enabled: true, override: "dark", strength: 150 });
+    let time = before;
+    f.deps.now = () => time;
+    f.deps.capture = async () => {
+      time = after;
+      return { foreground: { pid: 42 }, game: { detected: false } };
+    };
+    const controller = createComfortController(f.deps);
+    const result = await controller.set({ action: "resume" });
+    assert.equal(result.applied.theme, theme);
+    assert.equal(result.applied.strength, 0);
+    assert.deepEqual(f.calls.filter(([op]) => op === "theme"), [["theme", theme]]);
+  }
+});
+
+test("opt-in default and complete warmth bounds at the action boundary", () => {
+  assert.equal(normalizeComfortSettings(null).enabled, false);
+  assert.equal(comfortDefaults.strength, 85);
+  for (const value of [0, 70, 85, 100, 150, 300, 500]) assert.equal(comfortSettingsForAction(comfortDefaults, { action: "strength", strength: value }).strength, value);
+  for (const value of [-1, 501, 1.1, "85", null, NaN, Infinity]) {
+    assert.throws(() => comfortSettingsForAction(comfortDefaults, { action: "strength", strength: value }));
+    assert.throws(() => comfortSettingsForAction(comfortDefaults, { action: "save", day: "07:00", evening: "20:00", strength: value }));
+  }
+  assert.throws(() => comfortSettingsForAction(comfortDefaults, { action: "save", day: "07:00", evening: "07:00" }));
+  assert.throws(() => comfortSettingsForAction(comfortDefaults, { action: "save", day: "25:00", evening: "20:00" }));
+  assert.throws(() => comfortSettingsForAction(comfortDefaults, { action: "dark" }));
+});
+
+test("schedule and midnight boundaries, manual persistence, and next change", () => {
+  const s = { ...comfortDefaults, enabled: true };
+  for (const [hour, minute, expected] of [[6, 59, "dark"], [7, 0, "light"], [19, 59, "light"], [20, 0, "dark"], [0, 0, "dark"]]) {
+    assert.equal(desktopComfortPreset(s, at(hour, minute)), expected);
+  }
+  assert.equal(desktopComfortPreset({ ...s, day: "20:00", evening: "07:00" }, at(0)), "light");
+  assert.equal(desktopComfortPreset({ ...s, override: "light" }, at(22)), "light");
+  assert.match(nextComfortChange(s, at(21)), /Day tomorrow/);
+  assert.match(nextComfortChange(s, at(7)), /Evening at/);
+  assert.match(nextComfortChange({ ...s, override: "dark" }, at(7)), /Paused/);
+});
+
+test("warmth and schedule saves never enable a disabled integration or touch Windows", async () => {
+  const f = fixture();
+  assert.equal((await f.controller.set({ action: "strength", strength: 100 })).ok, true);
+  await f.controller.set({ action: "save", day: "08:00", evening: "21:00" });
+  assert.equal(f.settings().enabled, false);
+  assert.equal(f.settings().strength, 100);
+  assert.deepEqual(f.calls, []);
+});
+
+test("Day stays neutral while an Evening strength is saved", async () => {
+  const f = fixture({ enabled: true, override: "light" });
+  await f.controller.tick();
+  f.calls.length = 0;
+  const result = await f.controller.set({ action: "strength", strength: 100 });
+  assert.equal(result.applied.theme, "light");
+  assert.equal(result.applied.strength, 0);
+  assert.equal(result.settings.override, "light");
+  assert.deepEqual(f.calls, []);
+});
+
+test("manual preset survives saves, resume uses saved schedule, Off restores ownership", async () => {
+  const f = fixture({ enabled: true });
+  await f.controller.set({ action: "light" });
+  await f.controller.set({ action: "save", day: "06:00", evening: "19:00" });
+  assert.equal(f.settings().override, "light");
+  const resumed = await f.controller.set({ action: "resume" });
+  assert.equal(resumed.applied.theme, "dark");
+  assert.equal(resumed.applied.strength, 85);
+  const off = await f.controller.set({ action: "off" });
+  assert.equal(off.settings.enabled, false);
+  assert.equal(off.settings.strength, 85);
+  assert.equal(off.settings.day, "06:00");
+  assert.equal(off.applied.theme, null);
+  assert.deepEqual(f.calls.slice(-2), [["warmth", 0], ["theme", null]]);
+  assert.equal((await f.controller.set({ action: "enable" })).applied.theme, "dark");
+});
+
+test("gameplay still applies comfort; missing desktop defers without claiming success", async () => {
+  const f = fixture();
+  f.deps.capture = async () => ({ foreground: { pid: 42 }, game: { detected: true } });
+  const duringGame = await f.controller.set({ action: "enable" });
+  assert.equal(duringGame.pendingReason, null);
+  assert.ok(duringGame.applied.theme, "gameplay must not block comfort apply");
+  assert.equal(duringGame.applied.strength, duringGame.applied.theme === "dark" ? 85 : 0);
+  assert.equal(duringGame.settings.enabled, true);
+  assert.ok(f.calls.some((call) => call[0] === "theme"));
+  f.calls.length = 0;
+  await f.controller.tick({ foreground: {} });
+  // Tick with no desktop should not claim a fresh success path when already applied;
+  // a first apply with missing desktop still defers.
+  const waiting = fixture();
+  waiting.deps.capture = async () => ({ foreground: {} });
+  const pending = await waiting.controller.set({ action: "enable" });
+  assert.equal(pending.pendingReason, "desktop-unavailable");
+  assert.equal(pending.applied.verifiedAt, null);
+  assert.deepEqual(waiting.calls, []);
+  await waiting.controller.tick({ foreground: { pid: 42 } });
+  assert.equal((await waiting.controller.get()).applied.strength, 85);
+});
+
+test("failed tint retains verified theme but not a false verified warmth", async () => {
+  const f = fixture({ enabled: true });
+  f.deps.setWarmth = async () => { throw new Error("Another screen filter is active."); };
+  const result = await f.controller.set({ action: "dark" });
+  assert.equal(result.ok, false);
+  assert.equal(result.saved, true);
+  assert.equal(result.applied.theme, "dark");
+  assert.equal(result.applied.strength, null);
+  assert.equal(result.pendingReason, "recovery");
+  assert.match(result.problem, /filter/);
+  assert.equal(f.audits.at(-1).level, "warn");
+});
+
+test("one operation in flight, failures back off and no duplicate effects", async () => {
+  const f = fixture();
+  let release;
+  f.deps.setTheme = () => new Promise((resolve) => { release = resolve; });
+  const first = f.controller.set({ action: "enable" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await f.controller.set({ action: "strength", strength: 70 })).ok, false);
+  assert.equal(f.settings().strength, 85);
+  release();
+  await first;
+  f.calls.length = 0;
+  await f.controller.tick();
+  assert.deepEqual(f.calls, []);
+  f.deps.setWarmth = async () => { f.calls.push("failed"); throw new Error("Timeout"); };
+  await f.controller.set({ action: "strength", strength: 70 });
+  await f.controller.tick();
+  assert.equal(f.calls.length, 1);
+});
+
+test("sampled day, sunset, bedtime and dawn follow one curve", async () => {
+  const f=fixture({enabled:true, day:"07:00", evening:"20:00", strength:100, fade:60, morningFade:30,
+    sleepEnabled:true,bedtime:"23:00",wake:"06:00",sleepStrength:160});
+  let time;
+  f.deps.now=()=>time;
+  const c=createComfortController(f.deps);
+  for (const [h,m,level] of [[19,59,0],[20,0,0],[20,15,16],[20,30,50],[20,45,84],[21,0,100],
+    [23,30,130],[0,0,160],[5,45,130],[6,0,100],[6,45,50],[7,0,0]]) {
+    time=at(h,m);await c.tick();
+    const snap=await c.get();
+    assert.equal(snap.applied.strength, level);
+    assert.equal(snap.applied.strength,scheduledLight(snap.schedule,h*60+m,snap.settings).strength);
+  }
+  assert.deepEqual(f.calls.filter(x=>x[0]==="theme").map(x=>x[1]),["light","dark","light"]);
+});
+test("instant fades, separate daytime tint and invalid bedtime",()=>{
+  const s={day:"08:00",evening:"18:00"};
+  const p={...s,fade:0,morningFade:0,dayStrength:20,strength:120};
+  assert.equal(scheduledLight(s,1080,p).strength,120);
+  assert.equal(scheduledLight(s,480,p).strength,20);
+  for(const bad of [{fade:NaN},{sleepStrength:501},{bedtime:"23:00",wake:"23:00",sleepEnabled:true}])
+    assert.throws(()=>comfortSettingsForAction(p,{action:"save",...s,schedule:{scheduleMode:"fixed",zone:"UTC",dayOffset:0,eveningOffset:0,...bad}}));
+});
+test("elapsed transition on resume and manual override precedence",async()=>{
+  const f=fixture({enabled:true, strength:100, zone:"UTC"});
+  let time=new Date("2026-12-31T18:00Z");
+  f.deps.now=()=>time;
+  const c=createComfortController(f.deps);
+  await c.tick();time=new Date("2026-12-31T20:30Z");await c.tick();
+  assert.equal((await c.get()).applied.strength,50);
+  assert.equal((await c.set({action:"dark"})).applied.strength,100);
+  assert.equal((await c.set({action:"light"})).applied.strength,0);
+  assert.equal((await c.set({action:"resume"})).applied.strength,50);
+});
+
+test("seasonal clock changes keep a stable overnight tint outside the fades",()=>{
+  const prefs={zone:"America/Los_Angeles",day:"07:00",evening:"20:00",strength:100,
+    scheduleMode:"solar",latitude:34.05,longitude:-118.24,
+    sleepEnabled:true,bedtime:"23:00",wake:"06:30",sleepStrength:135};
+  for(const instant of ["2026-03-08T09:59Z","2026-03-08T10:00Z","2026-11-01T08:59Z","2026-11-01T09:00Z","2028-02-29T09:00Z"]){
+    const s=scheduleFor(prefs,new Date(instant));
+    assert.deepEqual(scheduledLight(s,s.minute,prefs),{theme:"dark",phase:"Bedtime",strength:135});
+  }
+});
+test("bedtime tint can outlast the dark theme without shifting sunrise",()=>{
+  const prefs={day:"06:00",evening:"20:00",strength:90,sleepEnabled:true,
+    bedtime:"22:00",wake:"08:00",sleepStrength:120,morningFade:60};
+  assert.deepEqual(scheduledLight(prefs,360,prefs),{theme:"light",strength:120,phase:"Bedtime"});
+  assert.equal(scheduledLight(prefs,450,prefs).strength,60);
+  assert.equal(scheduledLight(prefs,480,prefs).strength,0);
+});
+
+test("a fresh computer starts off without a transferred location", () => {
+  const initial = normalizeComfortSettings({});
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.override, null);
+  assert.equal(initial.latitude ?? null, null);
+  assert.equal(initial.longitude ?? null, null);
+  assert.equal(desktopComfortPreset(initial), null);
+  const saved = comfortSettingsForAction(initial, {action:"strength", strength:90});
+  assert.equal(saved.enabled, false);
+  assert.equal(saved.strength, 90);
+});

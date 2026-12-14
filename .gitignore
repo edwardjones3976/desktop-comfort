@@ -1,0 +1,15 @@
+bin/
+obj/
+profile/
+backup/
+settings.*
+previous.json
+status.json
+receipt.json
+handoff
+*.log
+*.exe
+*.dll
+*.pfx
+*.user
+.env*
