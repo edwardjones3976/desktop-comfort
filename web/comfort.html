@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Desktop Comfort</title>
-  <link rel="stylesheet" href="/comfort.css?v=2">
-  <script src="/comfort.js?v=2" type="module"></script>
+  <link rel="stylesheet" href="/comfort.css?v=3">
+  <script src="/comfort.js?v=3" type="module"></script>
 </head>
 <body class="comfort-page">
   <div class="comfort-shell">
@@ -29,13 +29,27 @@
       <input id="comfort-scrub" aria-label="Preview time" type="range" min="0" max="1439" step="1" value="720" aria-describedby="comfort-solar-times">
     </div>
     <div class="ticks" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>Noon</span><span>6 PM</span><span>12 AM</span></div>
+    <div class="demo-readout">
+      <div class="levels">
+        <div><span>Evening strength</span><output id="demo-base" aria-live="off"></output></div>
+        <meter id="level-base" min="0" max="100" aria-label="Evening strength at preview time"></meter>
+        <div><span>Warmth amplifier</span><output id="demo-amp" aria-live="off"></output></div>
+        <meter id="level-amp" min="0" max="400" aria-label="Amplifier at preview time"></meter>
+      </div>
+      <figure class="comfort-preview" id="comfort-preview" data-theme="light" aria-label="Illustrative desktop preview">
+            <div class="preview-window" aria-hidden="true"><div class="preview-title"><span class="preview-app-icon"></span><span id="sample-theme">Display</span><span class="preview-window-buttons">&#8722; &nbsp; &#9633;</span></div><div class="preview-content"><div class="preview-sidebar"><i></i><i></i><i></i></div><div class="preview-document"><span><time id="sample-clock"></time></span><i></i><i></i><i></i></div></div><div class="preview-tint" id="preview-tint"></div></div>
+
+          </figure>
+    </div>
     <div class="comfort-timeline-actions">
       <div id="events"></div>
       <div class="transport">
+        <button id="demo-screen" type="button" aria-pressed="false" title="Try the screen tint for up to 30 seconds. Esc restores it.">Try on screen</button>
         <button id="comfort-autoplay" type="button" aria-pressed="false" disabled>▶ Play day</button>
         <button type="button" id="comfort-now" disabled>Now</button>
       </div>
     </div>
+    <p id="demo-notice" role="status"></p>
     <p id="comfort-solar-times"></p>
   </section>
       <section aria-labelledby="appearance-title" class="comfort-section comfort-appearance">
@@ -46,15 +60,12 @@
             <label><input type="radio" name="appearance" value="light" disabled><span>Day</span></label>
             <label><input type="radio" name="appearance" value="dark" disabled><span>Evening</span></label>
           </fieldset>
-          <figure class="comfort-preview" id="comfort-preview" data-theme="light" aria-label="Illustrative desktop preview">
-            <div class="preview-window" aria-hidden="true"><div class="preview-title"><span class="preview-app-icon"></span><span>Sample</span><span class="preview-window-buttons">&#8722; &nbsp; &#9633;</span></div><div class="preview-content"><div class="preview-sidebar"><i></i><i></i><i></i></div><div class="preview-document"><span>Aa 123</span><i></i><i></i><i></i></div></div><div class="preview-tint" id="preview-tint"></div></div>
 
-          </figure>
 
         </div>
       </section>
       <section aria-labelledby="warmth-title" class="comfort-section">
-        <div class="comfort-section-heading"><div><h2 id="warmth-title">Screen warmth</h2></div></div>
+        <div class="comfort-section-heading"><div><h2 id="warmth-title">Warmth limits</h2></div></div>
         <div class="comfort-section-body">
           <div class="warmth-heading"><label for="comfort-strength">Evening strength</label><output id="comfort-strength-label" for="comfort-strength" aria-live="off">85%</output></div>
           <input id="comfort-strength" type="range" min="0" max="100" step="1" value="85" aria-describedby="warmth-state warmth-preview-state" disabled>
@@ -63,7 +74,7 @@
           <div class="warmth-amplifier">
             <div class="warmth-heading"><label for="comfort-amplifier">Warmth amplifier</label><output id="comfort-amplifier-label" for="comfort-amplifier" aria-live="off">+0%</output></div>
             <input id="comfort-amplifier" type="range" min="0" max="400" step="1" value="0" aria-describedby="comfort-amplifier-note" disabled>
-            <p id="comfort-amplifier-note" class="comfort-caption">Available at 100% screen warmth.</p>
+            <p id="comfort-amplifier-note" class="comfort-caption"></p>
           </div>
           <p id="warmth-state" class="comfort-caption" aria-live="polite">Reading warmth...</p>
           <p id="warmth-preview-state" class="comfort-caption" hidden>Preview only</p>
@@ -85,6 +96,14 @@
             </div>
             <button type="button" id="comfort-locate">Use my location</button>
             <p id="comfort-location-status" class="comfort-caption" role="status"></p>
+          </div>
+          <div class="comfort-times rhythm">
+            <label>Amplifier timing<select id="comfort-timing"><option value="adaptive">Adaptive</option><option value="custom">Personal peak</option></select></label>
+            <label id="peak-field">Peak time<input type="time" id="comfort-peak"></label>
+            <div id="learning-info">
+              <span class="comfort-caption" id="learning-state"></span>
+              <button type="button" id="reset-learning">Reset history</button>
+            </div>
           </div>
           <div class="comfort-times rhythm">
             <label>Evening fade<select id="comfort-fade"></select></label>

@@ -29,7 +29,7 @@ function zonedParts(now, zone) {
 export function scheduleFor(settings, now = new Date()) {
   const zone = settings.zone || localZone;
   const p = zonedParts(now, zone);
-  const result = { day: settings.day, evening: settings.evening, zone, minute: p.hour * 60 + p.minute, fallback: false };
+  const result = { date: Date.UTC(p.year, p.month - 1, p.day) / 86400000, day: settings.day, evening: settings.evening, zone, minute: p.hour * 60 + p.minute, fallback: false };
   if (settings.scheduleMode !== "solar") return result;
   const date = Date.UTC(p.year, p.month - 1, p.day);
   const g = 2 * Math.PI / 365 * (date - Date.UTC(p.year, 0, 1)) / 86400000;
@@ -63,14 +63,75 @@ function envelope(start, end, t, rise, fall) {
     fall ? (length - elapsed) / (fall * scale) : 1, 1);
   return x * x * (3 - 2 * x);
 }
-export function scheduledLight(s, m, prefs) {
+
+// Keep the peak within this night's usable interval. Early/late peaks compress
+// the nearest fade so the two channels meet the requested time without a step.
+export function peakMinute(s, prefs) {
+  const start = clockMinutes(s.evening), length = span(start, clockMinutes(s.day));
+  const desired = prefs.peakTime || prefs.learnedPeak || (prefs.sleepEnabled && prefs.bedtime);
+  const offset = desired && span(start, clockMinutes(desired));
+  const midpoint = Math.round(length / 2);
+  return (start + (offset > 0 && offset < length ? offset : midpoint)) % 1440;
+}
+
+export function warmthAt(s, m, prefs) {
   const night = !isDayAt(s, m);
   const { strength, dayStrength = 0, fade = 60, morningFade = 60,
     sleepEnabled, bedtime, wake, sleepStrength } = prefs;
-  const evening = envelope(clockMinutes(s.evening), clockMinutes(s.day), m, fade, morningFade);
+  const start = clockMinutes(s.evening), end = clockMinutes(s.day);
+  const limit = Math.max(0, Math.min(prefs.amplifier || 0, 4 * strength, 500 - strength));
+  const peak = peakMinute(s, prefs);
+  const before = span(start, peak), after = span(peak, end);
+  const canRise = limit > 0 && before > 0 && after > 0;
+  const evening = envelope(start, end, m, canRise ? Math.min(before, fade) : fade,
+    canRise ? Math.min(after, morningFade) : morningFade);
   const base = dayStrength + (strength - dayStrength) * evening;
   const sleep = sleepEnabled ? envelope(clockMinutes(bedtime), clockMinutes(wake), m, fade, morningFade) : 0;
   const target = sleep ? base + (sleepStrength - base) * sleep : base;
-  return { theme: night ? "dark" : "light", strength: Math.round(target),
-    phase: sleep > 0 ? "Bedtime" : night ? "Evening" : "Day" };
+  const level = Math.round(target);
+  const phase = sleep > 0 ? "Bedtime" : night ? "Evening" : "Day";
+  const ramp = canRise ? envelope(start, end, m, before, after) : 0;
+  // Bedtime is an absolute target. Blend out the extra channel with its fade.
+  // Compare fill fractions, since Evening spans 100 and Amplifier spans 400.
+  // Reserve a completely full amplifier bar for the selected peak minute.
+  const atPeak = canRise && Math.floor(m) === peak;
+  const amount = limit * (atPeak ? 1 : ramp * evening) * (1 - sleep);
+  const extra = Math.max(0, Math.min(Math.round(amount), 500 - level,
+    atPeak ? 4 * level : 4 * level - 1, atPeak ? limit : limit - 1));
+  return { theme: night ? "dark" : "light", phase, base: level,
+    amplifier: extra, strength: level + extra };
+}
+
+export function scheduledLight(s, m, prefs) {
+  const { theme, phase, strength } = warmthAt(s, m, prefs);
+  return { theme, phase, strength };
+}
+
+// One quarter-hour bucket per night, scoped to this timezone. A night belongs
+// to the date it started even if its last activity was after midnight.
+export function nightHistory(s, saved, active = false) {
+  const start = clockMinutes(s.evening), end = clockMinutes(s.day);
+  const night = s.date - Number(s.minute < start);
+  const rows = (saved?.zone === s.zone && Array.isArray(saved.rows) ? saved.rows : [])
+    .filter(row => Array.isArray(row) && Number.isInteger(row[0]) &&
+      row[0] > s.date - 15 && row[0] <= s.date && Number.isInteger(row[1]) &&
+      row[1] >= 0 && row[1] < 1440);
+  const dark = !isDayAt(s, s.minute);
+  if (dark && active) {
+    const bucket = Math.floor(s.minute / 15) * 15;
+    const minute = span(start,bucket) < span(start,end) ? bucket : start;
+    const previous = rows.find(row => row[0] === night);
+    if (!previous) rows.push([night, minute]);
+    else if (span(start, minute) > span(start, previous[1])) previous[1] = minute;
+  }
+  const history = { zone: s.zone, rows: rows.slice(-14) };
+  const offsets = history.rows.filter(([date]) => date < (dark ? night : night + 1))
+    .map(([, minute]) => span(start, minute))
+    .filter(n => n > 0 && n < span(start, end))
+    .sort((a,b) => a-b);
+  if (offsets.length < 3) return {history, count:offsets.length, peak:null};
+  const middle = Math.floor(offsets.length / 2);
+  const median = (offsets[middle] + offsets[Math.floor((offsets.length - 1) / 2)]) / 2;
+  return { history, count: offsets.length,
+    peak: minuteClock(start + median) };
 }

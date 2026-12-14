@@ -1,13 +1,15 @@
 // Desktop Comfort schedule and display ownership.
-import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=2";
+import { scheduledLight, isDayAt, scheduleFor, validZone } from "./comfort-model.js?v=3";
 export const comfortDefaults = Object.freeze({ enabled: false, day: "07:00", evening: "20:00", strength: 85, override: null });
 const validTime = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validStrength = (value) => Number.isInteger(value) && value >= 0 && value <= 500;
 const bounded = (n, max) => Number.isFinite(n) && Math.abs(n) <= max;
+const validAmplifier = n => Number.isInteger(n) && n >= 0 && n <= 400;
 const validFade = n => [0, 15, 30, 60, 90, 120].includes(n);
 function lightingOptions(s) {
   const validSleep = validTime(s.bedtime) && validTime(s.wake) && s.bedtime !== s.wake;
   return {
+    peakTime: validTime(s.peakTime) ? s.peakTime : null,
     fade: validFade(s.fade) ? s.fade : 60,
     morningFade: validFade(s.morningFade) ? s.morningFade : 60,
     dayStrength: validStrength(s.dayStrength) ? s.dayStrength : 0,
@@ -29,7 +31,8 @@ export function normalizeComfortSettings(saved) {
   if (!saved || !validTime(saved.day) || !validTime(saved.evening) || saved.day === saved.evening || !validStrength(saved.strength)) {
     return { ...comfortDefaults };
   }
-  return { enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: saved.strength,
+  return { enabled: saved.enabled === true, day: saved.day, evening: saved.evening, strength: Math.min(100, saved.strength),
+    amplifier: validAmplifier(saved.amplifier) ? saved.amplifier : Math.max(0, saved.strength - 100),
     override: ["light", "dark"].includes(saved.override) ? saved.override : null, ...scheduleOptions(saved) };
 }
 
@@ -64,7 +67,10 @@ export function comfortSettingsForAction(previous, body) {
   }
   if (body.action === "strength") {
     if (!validStrength(body.strength)) throw new Error("Choose a whole-number warmth from 0 to 500.");
-    return { ...previous, strength: body.strength };
+    const amplifier = body.amplifier ?? previous.amplifier ?? 0;
+    if (!validAmplifier(amplifier) || body.strength + amplifier > 500)
+      throw new Error("Check the amplifier and total warmth.");
+    return { ...previous, strength: body.strength, amplifier };
   }
   if (body.action === "off") return { ...previous, enabled: false, override: null };
   if (body.action === "enable") return { ...previous, enabled: true, override: null };
@@ -85,9 +91,10 @@ export function createComfortController(deps) {
     const date = now();
     if (!settings.enabled) return { theme: null, strength: 0 };
     if (settings.override) return { theme: settings.override,
-      strength: settings.override === "dark" ? settings.strength : 0 };
+      strength: settings.override === "dark" ? Math.min(500, settings.strength + (settings.amplifier || 0)) : 0 };
     const schedule = scheduleFor(settings, date);
-    const light = scheduledLight(schedule, schedule.minute + date.getUTCSeconds() / 60, settings);
+    const light = scheduledLight(schedule, schedule.minute + date.getUTCSeconds() / 60,
+      { ...settings, learnedPeak: deps.learnedPeak?.(schedule) });
     return { theme: light.theme, strength: light.strength };
   };
   async function snapshot() {

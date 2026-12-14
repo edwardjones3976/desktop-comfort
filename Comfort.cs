@@ -34,6 +34,40 @@ public class Display {
   else File.Move("settings.tmp","settings.json");
  }
  public void Report(string status){File.WriteAllText("status.json",status);}
+ [StructLayout(LayoutKind.Sequential)]
+ struct InputInfo { internal uint size, last; }
+ [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputInfo info);
+ public bool RecentlyActive(){
+  var info=new InputInfo{size=(uint)Marshal.SizeOf(typeof(InputInfo))};
+  return Active() && GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount-info.last)<120000;
+ }
+ // A screen demo never takes over the theme. The native timer restores the
+ // previous tint even if JavaScript is suspended or the page is reloaded.
+ int restore=-1;
+ readonly Stopwatch preview=new Stopwatch();
+ public bool Previewing(){return restore>=0;}
+ public void BeginDemo(int value){
+  if(Waiting() || !Active() || Previewing())throw new InvalidOperationException("Display unavailable.");
+  restore=Warmth();
+  preview.Restart();
+  try{Warm(value);}catch{EndDemo();throw;}
+ }
+ public void Demo(int value){
+  if(!Previewing())return;
+  if(!Active() || Expired()){EndDemo();return;}
+  if(value!=owned)Warm(value);
+ }
+ internal bool Expired(){return preview.ElapsedMilliseconds>=30000;}
+ public void EndDemo(){
+  if(!Previewing())return;
+  // Leave an intervening external filter alone.
+  if(owned!=restore){
+   if(Match(owned))Warm(restore);
+   else owned=0;
+  }
+  restore=-1;
+  preview.Reset();
+ }
  bool init; int owned;
  static float[] Matrix(int v){
   float[] m=new float[25]; for(int i=0;i<25;i+=6)m[i]=1;
@@ -134,10 +168,13 @@ class Comfort:Form{
   menu.Add("Quit Desktop Comfort",null,(s,e)=>{quitting=true;Close();});
   tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Open();};
   tray.Visible=true;
+  Deactivate+=(s,e)=>display.EndDemo();
+  VisibleChanged+=(s,e)=>{if(!Visible)display.EndDemo();};
   FormClosing+=(s,e)=>{if(!quitting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
   FormClosed+=(s,e)=>{timer.Stop();tray.Dispose();try{display.Release();}catch(Exception x){Log(x);}Application.ExitThread();};
   int count=0;
   timer.Interval=500;timer.Tick+=(s,e)=>{
+   if(display.Expired())display.EndDemo();
    if(wake.WaitOne(0))Open();
    if(++count%30==0)Run("window.tick()");
   };timer.Start();
@@ -149,7 +186,7 @@ class Comfort:Form{
    await web.EnsureCoreWebView2Async(env);
    var c=web.CoreWebView2;
    c.SetVirtualHostNameToFolderMapping("comfort.local",Path.GetFullPath("web"),CoreWebView2HostResourceAccessKind.Deny);
-   c.NavigationStarting+=(s,e)=>{e.Cancel=e.Uri!=url;if(e.Uri=="ms-settings:nightlight"&&e.IsUserInitiated)Process.Start("ms-settings:nightlight");};
+   c.NavigationStarting+=(s,e)=>{e.Cancel=e.Uri!=url;if(!e.Cancel)display.EndDemo();if(e.Uri=="ms-settings:nightlight"&&e.IsUserInitiated)Process.Start("ms-settings:nightlight");};
    c.NewWindowRequested+=(s,e)=>e.Handled=true;
    c.Settings.AreDefaultContextMenusEnabled=false;
    c.AddHostObjectToScript("display",display);

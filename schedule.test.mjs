@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 
 import { comfortDefaults, normalizeComfortSettings, desktopComfortPreset, comfortSettingsForAction, createComfortController } from "./web/controller.js";
-import { nextComfortChange, scheduleFor, clockMinutes, scheduledLight } from "./web/comfort-model.js";
+import { nextComfortChange, scheduleFor, clockMinutes, scheduledLight, warmthAt, peakMinute, nightHistory } from "./web/comfort-model.js";
 
 test("timeline warmth ramps to the saved evening strength and returns to neutral", () => {
   const schedule = { day: "08:00", evening: "20:00" };
@@ -242,4 +242,66 @@ test("a fresh computer starts off without a transferred location", () => {
   const saved = comfortSettingsForAction(initial, {action:"strength", strength:90});
   assert.equal(saved.enabled, false);
   assert.equal(saved.strength, 90);
+});
+
+
+test("the smaller bar stays behind on each scale and only peaks for the selected minute", () => {
+  const s = {day:"07:30", evening:"18:20"};
+  const p = {strength:100, amplifier:400, peakTime:"03:15"};
+  let last = 0;
+  for (let n=0; n<1440; n++) {
+    const m=(1100+n)%1440;
+    const sample=warmthAt(s,m,p);
+    assert.equal(sample.strength, sample.base + sample.amplifier);
+    assert.ok(sample.strength>=0 && sample.strength<=500);
+    if (m===195) assert.equal(sample.amplifier,400);
+    else if (sample.base) assert.ok(sample.amplifier/400 < sample.base/100);
+    else assert.equal(sample.amplifier,0);
+    if(n<=535)assert.ok(sample.amplifier>=last);
+    else assert.ok(sample.amplifier<=last);
+    last=sample.amplifier;
+  }
+  assert.equal(warmthAt(s,195.9,p).strength,500);
+  assert.equal(warmthAt(s,450,p).strength,0);
+  assert.equal(warmthAt(s,195,{...p,strength:45}).amplifier,180);
+  assert.equal(warmthAt(s,195,{...p,strength:0}).strength,0);
+});
+
+test("adaptive timing uses completed nights, respects the date and ignores one late outlier", () => {
+  let data;
+  const s = {day:"07:30",evening:"17:42",zone:"UTC"};
+  for(const [date,minute] of [[1,1063],[1,1200],[2,70],[3,310],[4,80]]) {
+    const a=nightHistory({...s,date,minute},data,true);
+    assert.equal(a.peak,null);
+    data=a.history;
+  }
+  const next={...s,date:4,minute:1200};
+  assert.equal(data.rows.length,3);
+  const peak=nightHistory(next,data).peak;
+  assert.equal(peak,"01:15");
+  assert.equal(peakMinute(s,{learnedPeak:peak}),75);
+  assert.equal(peakMinute(s,{learnedPeak:peak,peakTime:"02:00"}),120);
+  assert.equal(nightHistory({...next,zone:"Asia/Tokyo"},data).peak,null);
+  assert.equal(nightHistory({...next,date:20},data).peak,null);
+  assert.deepEqual(nightHistory(next,{rows:["bad"]}).history.rows,[]);
+});
+
+test("legacy totals split without a jump to maximum at dusk", async () => {
+  const s={...comfortDefaults,enabled:true,strength:500,zone:"UTC"};
+  const old=normalizeComfortSettings(s);
+  assert.deepEqual([old.strength,old.amplifier],[100,400]);
+  const f=fixture({...s,peakTime:"02:20"});
+  let now=new Date("2026-06-11T02:20:15Z");
+  f.deps.now=()=>now;
+  const controller=createComfortController(f.deps);
+  await controller.tick();
+  assert.equal((await controller.get()).applied.strength,500);
+  now=new Date("2026-06-11T20:30:00Z");
+  await controller.tick();
+  const status=await controller.get();
+  assert.equal(status.applied.strength,warmthAt(status.schedule,1230,status.settings).strength);
+  assert.ok(status.applied.strength<100);
+  assert.throws(()=>comfortSettingsForAction(old,{action:"strength",strength:100,amplifier:401}));
+  assert.throws(()=>comfortSettingsForAction(old,{action:"save",day:s.day,evening:s.evening,
+    schedule:{zone:"UTC",peakTime:"25:10",scheduleMode:"fixed",dayOffset:0,eveningOffset:0}}));
 });

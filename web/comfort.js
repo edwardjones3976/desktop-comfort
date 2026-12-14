@@ -1,11 +1,14 @@
-import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, scheduledLight, validZone } from "./comfort-model.js?v=2";
-import {drawSky} from "./sky.js";
+import { clockMinutes, isDayAt, localZone, minuteClock, scheduleFor, warmthAt, validZone, peakMinute, nightHistory } from "./comfort-model.js?v=3";
+import {drawSky} from "./sky.js?v=3";
 
 
 const $ = (id) => document.getElementById(id);
 const day = $("comfort-day"), evening = $("comfort-evening"), strength = $("comfort-strength");
 const amplifier = $("comfort-amplifier");
-let warmth = strength.valueAsNumber + amplifier.valueAsNumber;
+let warmth = strength.valueAsNumber, boost = 0;
+const timing=$("comfort-timing"), peak=$("comfort-peak");
+const demo=$("demo-screen");
+let onScreen=false, demoTimer, point;
 const modes = [...document.querySelectorAll('input[name="appearance"]')];
 let state = null, busy = false, uncertain = false, editVersion = 0, dirtySchedule = false;
 let pendingStrength = null, strengthDirty = false, dragging = false, settleTimer, minuteTimer;
@@ -15,13 +18,14 @@ const [scheduleMode, zone, latitude, longitude, dayOffset, eveningOffset] = sche
 const scrub = $("comfort-scrub"), autoplay = $("comfort-autoplay");
 const [fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength] =
   ["fade","morning-fade","day-strength","sleep-enabled","bedtime","wake","sleep-strength"].map(id=>$("comfort-"+id));
-scheduleFields.push(fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength);
+scheduleFields.push(timing,peak,fade,morningFade,dayStrength,sleepEnabled,bedtime,wake,sleepStrength);
 for (const input of [fade,morningFade]) {
   for (const n of [0,15,30,60,90,120]) input.add(new Option(n ? n+" min" : "Instant",n));
 }
 let scrubbing=false, locating=false, playing=false, playbackTimer, elapsed=0;
 let timelineSchedule, prefs, plot, graphKey, eventKey;
 const scheduleDraft = () => ({
+  peakTime: timing.value==="custom" ? peak.value : null,
   scheduleMode:scheduleMode.value, zone:zone.value.trim(),
   latitude:Number.isFinite(latitude.valueAsNumber) ? latitude.valueAsNumber : null,
   longitude:Number.isFinite(longitude.valueAsNumber) ? longitude.valueAsNumber : null,
@@ -33,18 +37,25 @@ const canvas=$("sky");
 function timeline() {
   if (!state) return;
   const saved = state.schedule;
-  const draft = {...scheduleDraft(), day:day.value, evening:evening.value, strength:warmth};
+  const draft = {...scheduleDraft(), day:day.value, evening:evening.value, strength:warmth,amplifier:boost};
   const valid = validZone(draft.zone) && draft.day && draft.evening && draft.day!==draft.evening
     && scheduleFields.every(f=>f.disabled || f.validity.valid)
     && (!draft.sleepEnabled || draft.bedtime!==draft.wake);
-  prefs = valid ? draft : {...state.settings,strength:warmth};
+  prefs = valid ? draft : {...state.settings,strength:warmth,amplifier:boost};
   const s = timelineSchedule = valid ? scheduleFor(draft) : saved;
+  const learned = historyFor(s);
+  prefs.learnedPeak = learned.peak;
+  const peakClock = minuteClock(peakMinute(s,prefs));
+  $("learning-state").textContent = learned.peak ? "Typical peak "+peakClock :
+    "Local activity · "+Math.min(learned.count,3)+" of 3 nights";
+  $("reset-learning").hidden = !learned.history.rows.length;
   const key = JSON.stringify([s.day,s.evening,s.minute,canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio,prefs]);
   if(key!==graphKey || !plot){
     plot=drawSky(canvas,s,prefs);
     graphKey=key;
   }
   const marks=[["Day",s.day],["Evening",s.evening]];
+  if(boost && warmth)marks.push(["Peak",peakClock]);
   if(prefs.sleepEnabled)marks.push(["Bed",prefs.bedtime],["Wake",prefs.wake]);
   if(eventKey!==JSON.stringify(marks)){
     eventKey=JSON.stringify(marks);
@@ -56,7 +67,8 @@ function timeline() {
     }));
   }
   $("comfort-solar-times").textContent = !valid ? "Invalid schedule. Showing saved times."
-    : s.fallback ? "Solar times unavailable. Using fixed hours." : "";
+    : s.fallback ? "Solar times unavailable. Using fixed hours."
+    : boost && prefs.peakTime && prefs.peakTime!==peakClock ? "Peak falls outside the night. Using "+peakClock+"." : "";
   renderTimelineMinute();
   const nextDay = !isDayAt(saved,saved.minute);
   const tomorrow = clockMinutes(nextDay?saved.day:saved.evening)<=saved.minute;
@@ -71,7 +83,7 @@ function renderTimelineMinute() {
   if(!scrubbing)scrub.value=timelineSchedule.minute;
   const minute=scrub.valueAsNumber, clock=minuteClock(minute);
   const offset=scrubbing ? 0 : new Date().getUTCSeconds()/60;
-  const point=scheduledLight(timelineSchedule,minute+offset,prefs);
+  point=warmthAt(timelineSchedule,minute+offset,prefs);
   const previewing=scrubbing || dirtySchedule;
   $("clock-view").textContent=previewing ? "Schedule preview" : state.settings.override ? "Automatic schedule" : "Today";
   $("comfort-scrub-label").value=clock;
@@ -86,12 +98,25 @@ function renderTimelineMinute() {
     orb.classList.toggle("moon",point.theme==="dark");
   }
   $("comfort-now").disabled=!scrubbing;
-  const manual=!previewing && state.settings.override;
-  const theme=manual||point.theme;
-  const level=manual ? (manual==="dark"?warmth:0) : point.strength;
-  $("comfort-preview").dataset.theme=theme;
-  $("comfort-preview").setAttribute("aria-label", (theme==="dark"?"Dark":"Light")+" preview, warmth "+level);
-  applyPreviewTint(level);
+  $("demo-base").previousElementSibling.textContent = point.phase==="Day" ? "Day warmth" :
+    point.phase==="Bedtime" ? "Bedtime warmth" : "Evening strength";
+  $("level-base").max = Math.max(100,point.base);
+  $("demo-base").value=point.base+"%";
+  $("demo-amp").value="+"+point.amplifier+"%";
+  $("level-base").value=point.base;
+  $("level-amp").value=point.amplifier;
+  $("sample-clock").textContent=clock;
+  $("sample-theme").textContent=point.theme==="dark"?"Dark":"Light";
+  $("comfort-preview").dataset.theme=point.theme;
+  $("comfort-preview").setAttribute("aria-label",clock+" · "+point.phase+" · Warmth "+point.strength);
+  if(scrubbing)renderWarmth(point.base,point.amplifier);
+  if(onScreen){
+    try{
+      host.Demo(point.strength);
+      if(!host.Previewing())stopDemo();
+    }catch(e){stopDemo(e.message);}
+  }
+  applyPreviewTint(onScreen ? 0 : point.strength);
 }
 function applyPreviewTint(value) {
   const stops = [[0, 1, 1], [70, .79, .58], [100, .55, .20], [150, .30, .05], [300, .10, .01], [500, 0, 0]];
@@ -104,18 +129,19 @@ function applyPreviewTint(value) {
   tint.style.opacity = value ? "1" : "0";
 }
 
-function renderWarmth(value) {
+function renderWarmth(value, extra) {
   strength.value = Math.min(100, value);
-  amplifier.value = Math.max(0, value - 100);
-  $("comfort-strength-label").value = strength.value + "%";
-  strength.setAttribute("aria-valuetext", strength.value + "%");
-  $("comfort-amplifier-label").value = "+" + amplifier.value + "%";
-  $("comfort-amplifier-note").textContent = value >= 100 ? "Total "+value : "Unlocks at 100%.";
-  amplifier.setAttribute("aria-valuetext", "+" + amplifier.value + "%, " + value + "% total");
+  amplifier.value = extra;
+  $("comfort-strength-label").value = value + "%";
+  strength.setAttribute("aria-valuetext", value + "%");
+  $("comfort-amplifier-label").value = "+" + extra + "%";
+  $("comfort-amplifier-note").textContent = !scrubbing && extra > 4*value
+    ? "Limited to +" + (4*value) + "% by Evening strength." : "";
+  amplifier.setAttribute("aria-valuetext", "+" + extra + "%");
 }
 
 function preview() {
-  renderWarmth(warmth);
+  renderWarmth(warmth,boost);
   timeline();
 }
 
@@ -125,6 +151,11 @@ function controls() {
   modes.forEach((input) => { input.disabled = blocked || !state?.settings.enabled; });
   day.disabled = evening.disabled = !state;
   scheduleFields.forEach((field) => { field.disabled = !state; });
+  peak.disabled=!state || timing.value!=="custom";
+  peak.required=!peak.disabled;
+  $("peak-field").hidden=timing.value!=="custom";
+  $("learning-info").hidden=timing.value==="custom";
+  demo.disabled=blocked && !onScreen;
   $("bed-fields").hidden=!sleepEnabled.checked;
   for (const field of [bedtime,wake,sleepStrength]){
     field.required=sleepEnabled.checked;
@@ -138,11 +169,11 @@ function controls() {
   latitude.required = longitude.required = scheduleMode.value === "solar";
   $("comfort-save").disabled = blocked || !dirtySchedule;
   // Warmth stays editable during its own operation; later values replace the pending value.
-  strength.disabled = !state || uncertain || Boolean(state.busy) || playing;
-  amplifier.disabled = strength.disabled || warmth < 100;
+  strength.disabled = !state || uncertain || Boolean(state.busy) || scrubbing;
+  amplifier.disabled = strength.disabled;
   autoplay.disabled = !state;
-  $("warmth-state").hidden = playing;
-  $("warmth-preview-state").hidden = !playing;
+  $("warmth-state").hidden = scrubbing;
+  $("warmth-preview-state").hidden = !scrubbing;
   $("schedule-state").textContent = dirtySchedule ? "Unsaved changes" : "";
 }
 
@@ -150,6 +181,8 @@ function render(result) {
   state = result;
   const s = result.settings;
   if (!dirtySchedule) {
+    timing.value=s.peakTime?"custom":"adaptive";
+    peak.value=s.peakTime || minuteClock(peakMinute(result.schedule,{ ...s,learnedPeak:historyFor(result.schedule).peak }));
     fade.value=s.fade??60; morningFade.value=s.morningFade??60; dayStrength.value=s.dayStrength??0;
     bedtime.value=s.bedtime||"23:00";wake.value=s.wake||"07:00";
     sleepStrength.value=s.sleepStrength??125; sleepEnabled.checked=!!s.sleepEnabled;
@@ -158,7 +191,7 @@ function render(result) {
     latitude.value = s.latitude ?? ""; longitude.value = s.longitude ?? "";
     dayOffset.value = s.dayOffset ?? 0; eveningOffset.value = s.eveningOffset ?? 0;
   }
-  if (!strengthDirty) warmth = s.strength;
+  if (!strengthDirty) { warmth = s.strength; boost = s.amplifier || 0; }
   $("comfort-enabled").checked = s.enabled;
   $("comfort-enabled-label").textContent = s.enabled ? "On" : "Off";
   modes.forEach((input) => { input.checked = input.value === (s.override || "resume"); });
@@ -188,9 +221,51 @@ function updateClock() {
   if (!document.hidden) minuteTimer = setTimeout(() => void refresh(), 60000 - Date.now() % 60000 + 20);
 }
 
-import { createComfortController } from "./controller.js?v=2";
+import { createComfortController } from "./controller.js?v=3";
 const host=chrome.webview.hostObjects.sync.display;
+const historyKey="comfort-night-hours-v1";
+function historyFor(schedule, active=false) {
+  let saved;
+  try{ saved=JSON.parse(localStorage.getItem(historyKey)); }catch{}
+  const result=nightHistory(schedule,saved,active);
+  if(active && JSON.stringify(result.history)!==JSON.stringify(saved)) {
+    try{localStorage.setItem(historyKey,JSON.stringify(result.history));}
+    catch{$("learning-state").textContent="Local history unavailable";}
+  }
+  return result;
+}
+$("reset-learning").onclick=()=>{
+  localStorage.removeItem(historyKey);
+  void window.tick();
+};
+function stopDemo(message="") {
+  if(!onScreen)return;
+  clearTimeout(demoTimer);
+  onScreen=false;
+  try{host.EndDemo();}catch(e){message=e.message;}
+  demo.textContent="Try on screen";
+  demo.setAttribute("aria-pressed","false");
+  $("demo-notice").textContent=message;
+  applyPreviewTint(point.strength);
+}
+demo.onclick=()=>{
+  if(onScreen){stopDemo();return;}
+  if(!scrubbing)seek();
+  try{
+    host.BeginDemo(point.strength);
+    onScreen=true;
+    demo.textContent="End demo";
+    demo.setAttribute("aria-pressed","true");
+    $("demo-notice").textContent="Screen preview · Esc to restore";
+    applyPreviewTint(0);
+    demoTimer=setTimeout(()=>stopDemo(),30000);
+  }catch(e){$("demo-notice").textContent=e.message;}
+};
+window.addEventListener("blur",()=>stopDemo());
+window.addEventListener("pagehide",()=>stopDemo());
+window.addEventListener("keydown",e=>{if(e.key==="Escape")setPlayback(false,true);});
 const engine=createComfortController({
+ learnedPeak:s=>historyFor(s).peak,
  read:()=>JSON.parse(host.Read()),
  write:s=>host.Save(JSON.stringify(s,null,2)),
  capture:()=>({foreground:{pid:host.Active()?1:0}}),
@@ -201,7 +276,7 @@ const engine=createComfortController({
 });
 function report(s){
  const {preset,status,problem,warmthActive,applied,requested}=s;
- host.Report(JSON.stringify({timeline:2,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
+ host.Report(JSON.stringify({timeline:3,preset,status,problem,warmthActive,applied,requested,at:new Date()}));
  chrome.webview.postMessage(status);
  return s;
 }
@@ -212,8 +287,21 @@ async function request(body){
   return report({...await engine.get(),status,problem:"Close the previous controller or sign out to finish the switch.",pendingReason:"handoff"});
  }
  return report(await (body?engine.set(body):engine.get()));}
-window.tick=async()=>{if(!host.Waiting())await engine.tick();await refresh();};
+window.tick=async()=>{
+  if(onScreen && host.Previewing())return;
+  stopDemo();
+  if(!host.Waiting()){
+    const settings=state?.settings;
+    if(settings?.enabled && !settings.override && settings.amplifier && !settings.peakTime &&
+       !scrubbing && !busy && !dirtySchedule && host.RecentlyActive()){
+      historyFor(scheduleFor(settings),true);
+    }
+    await engine.tick();
+  }
+  await refresh();
+};
 window.choose=async action=>{
+ stopDemo();
  if(host.Waiting()){await refresh();return;}
  const s=await engine.get();
  if(action!=="off"&&!s.settings.enabled)await engine.set({action:"enable"});
@@ -225,6 +313,7 @@ function showError(message) {
 }
 
 async function refresh() {
+  if (onScreen) return;
   if (busy || dragging || pendingStrength !== null) { updateClock(); return; }
   const generation = ++refreshGeneration;
   try {
@@ -243,6 +332,7 @@ async function refresh() {
 }
 
 async function apply(body) {
+  stopDemo();
   if (busy || uncertain) return;
   busy = true;
   refreshGeneration++;
@@ -252,7 +342,7 @@ async function apply(body) {
   try {
     const result = await request(body);
     if (body.action === "save" && result.saved && scheduleVersion === editVersion) dirtySchedule = false;
-    if (body.action === "strength" && pendingStrength === null && warmth === body.strength) strengthDirty = false;
+    if (body.action === "strength" && pendingStrength === null && warmth === body.strength && boost === body.amplifier) strengthDirty = false;
     if (!result.ok) {
       pendingStrength = null;
       strengthDirty = false;
@@ -273,7 +363,7 @@ async function apply(body) {
     if (pendingStrength !== null && !uncertain) {
       const value = pendingStrength;
       pendingStrength = null;
-      void apply({ action: "strength", strength: value });
+      void apply({ action: "strength", ...value });
     }
   }
 }
@@ -286,10 +376,10 @@ function submitWarmth() {
     return;
   }
   if (!strengthDirty) return;
-  pendingStrength = value;
+  pendingStrength = {strength:value,amplifier:boost};
   if (!busy && !uncertain) {
     pendingStrength = null;
-    void apply({ action: "strength", strength: value });
+    void apply({ action: "strength", strength:value, amplifier:boost });
   }
 }
 
@@ -298,8 +388,8 @@ window.addEventListener("pointercancel", () => { if (dragging) { dragging = fals
 for (const slider of [strength, amplifier]) {
   slider.addEventListener("pointerdown", () => { dragging = true; clearTimeout(settleTimer); });
   slider.addEventListener("input", () => {
-    if (playing) return;
-    warmth = strength.valueAsNumber + (strength.valueAsNumber === 100 ? amplifier.valueAsNumber : 0);
+    if (scrubbing) return;
+    warmth = strength.valueAsNumber; boost = amplifier.valueAsNumber;
     controls();
     strengthDirty = true;
     preview();
@@ -317,15 +407,18 @@ function syncPlaybackTimer(){
   clearTimeout(playbackTimer);
   if(!playing || document.hidden)return;
   playbackTimer=setTimeout(()=>{
-    if((elapsed+=5)>=1440){setPlayback(false,true);return;}
-    scrub.value=(scrub.valueAsNumber+5)%1440;
+    const peak=peakMinute(timelineSchedule,prefs);
+    const ahead=(peak-scrub.valueAsNumber+1440)%1440;
+    const step=boost && ahead>0 && ahead<5 ? ahead : 5;
+    if((elapsed+=step)>=1440){setPlayback(false,true);return;}
+    scrub.value=(scrub.valueAsNumber+step)%1440;
     renderTimelineMinute();
     syncPlaybackTimer();
-  },75);
+  },boost && scrub.valueAsNumber===peakMinute(timelineSchedule,prefs)?650:75);
 }
 function setPlayback(enabled,now=false) {
   playing=enabled;
-  if(now)elapsed=0;
+  if(now){stopDemo();elapsed=0;}
   autoplay.textContent=enabled?"Ⅱ Pause":elapsed?"▶ Resume":"▶ Play day";
   autoplay.setAttribute("aria-pressed",String(enabled));
   scrubbing=!now;

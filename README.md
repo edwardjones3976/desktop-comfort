@@ -17,6 +17,16 @@ Open **Desktop Comfort**. The initial schedule is off. Choose fixed hours or sol
 
 Closing the window leaves the app in the tray. **Quit Desktop Comfort** releases the display effect. To disable automatic launch, remove its shortcut from the current user's Startup folder.
 
+## Preview and peak timing
+
+Drag the marker, choose **Peak**, or select **Play day**. The clock, sample, bars and total follow the selected time. The orange line shows combined warmth. The violet line shows the amplifier. The two bars use separate scales, 0–100% for evening and 0–400% for the amplifier. The amplifier follows the evening fade, rises toward the peak, and tapers toward morning. A lower evening limit also limits the amplifier. An optional bedtime tint takes priority during its interval.
+
+**Try on screen** temporarily applies the selected tint to the Windows desktop. It leaves your saved schedule and Windows theme alone. Select **Now**, press Escape, switch windows or wait up to 30 seconds to restore the prior tint. At maximum warmth only red remains visible.
+
+Choose **Adaptive** or **Personal peak** under Schedule, then save. A personal peak uses the selected time zone. A time outside the night falls back to the night midpoint. Check the preview after changing hours or location.
+
+With Automatic enabled, a nonzero amplifier and Adaptive timing, the app checks for recent input during the night. It stores one last-active quarter-hour per night locally for up to 14 nights. It does not store keystrokes, window names or a detailed activity log. After three completed nights, the median last-active time sets the peak. Until then, the app uses bedtime if set, or the midpoint of the night. **Reset history** clears the local observations. Other devices learn independently.
+
 ## Update and privacy
 
 Quit from the tray before publishing a newer build to the same directory. Keep the installation local to this computer. The app stores settings, prior settings, WebView data and diagnostics beside the executable. The build supplies none of those files. Solar times are computed locally. The location button uses the browser's location permission.

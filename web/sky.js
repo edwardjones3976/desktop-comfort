@@ -1,4 +1,4 @@
-import {clockMinutes, scheduledLight} from "./comfort-model.js?v=2";
+import {clockMinutes, warmthAt, peakMinute} from "./comfort-model.js?v=3";
 
 export function drawSky(canvas, schedule, prefs) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -65,15 +65,21 @@ export function drawSky(canvas, schedule, prefs) {
     c.fillStyle=fraction===schedule.minute/1440?"#ffffff88":"#ffffff24";
     c.fillRect(Math.floor(w*fraction),0,1,h);
   }
-  const max=Math.max(100,prefs.strength,prefs.dayStrength,prefs.sleepEnabled?prefs.sleepStrength:0);
-  const height = v => h-10-36*v/max;
-  c.beginPath();
-  for(let m=0;m<=1440;m++){
-    const value=scheduledLight(schedule,m%1440,prefs).strength;
-    c.lineTo(m/1440*w,height(value));
+  const max=Math.max(100,prefs.strength + Math.min(4*prefs.strength,prefs.amplifier||0),prefs.dayStrength,prefs.sleepEnabled?prefs.sleepStrength:0);
+  const height = v => h-9-56*v/max;
+  const points = Array.from({length:1441},(_,m)=>warmthAt(schedule,m%1440,prefs));
+  function trace(key,color,fill){
+    c.beginPath();
+    points.forEach((point,m)=>c.lineTo(m/1440*w,height(point[key])));
+    c.strokeStyle=color;c.lineWidth=2;c.stroke();
+    c.lineTo(w,h);c.lineTo(0,h);c.closePath();
+    c.fillStyle=fill;c.fill();
   }
-  c.strokeStyle="#ffb47a";c.lineWidth=2.5;c.stroke();
-  c.lineTo(w,h);c.lineTo(0,h);c.closePath();
-  c.fillStyle="#ff90502b";c.fill();
+  trace("strength","#ffb67c","#ff8b4027");
+  if(prefs.amplifier){
+    trace("amplifier","#c2adff","#a08cff25");
+    const peak=peakMinute(schedule,prefs);
+    dot(w*peak/1440,height(points[peak].strength),4,"#ffcb92");
+  }
   return {height, orbit:m=>horizon-15-61*Math.abs(altitude(m))};
 }
